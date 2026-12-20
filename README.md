@@ -1,97 +1,64 @@
-# Autonomous Driving Decision Simulator
+# LaneLab
 
-This is a browser-based simulator for probabilistic decision making in autonomous driving.  
-Given the current vehicle state, lane information, and obstacles ahead, the simulator computes a probability distribution and expected value (EV) for each possible action, then selects one action such as going straight, decelerating, changing lanes, or performing an emergency stop.
+日本語 · [English](README.en.md) · [数理モデルと制約（英語）](docs/model.md)
 
-## Overview
+前の車が急減速したとき、自車は減速するか、隣の車線に移るか。LaneLab は、3 車線の道路で**期待報酬を最大化する方策**と**ルールベースの方策**を比較する、TypeScript と Canvas 製の教材です。シナリオと乱数シードを固定すると、どちらの方策でも周囲の車は同じ時刻に同じ位置を走ります。
 
-The main goal of this project is not just to show the final behavior of an autonomous vehicle, but to **visualize the internal decision-making process**:
+![シード42の高速道路シナリオで左車線に移る自車](docs/highway.webp)
 
-- Generate candidate actions
-- Evaluate each action with a probability and expected value
-- Select the most reasonable action based on risk and reward
-- Log and visualize the result over time
+## まず試す
 
-On the simulation screen you can monitor:
+[単体版の HTML](autonomous-driving-simulator.html) をダウンロードし、ブラウザーで開きます。サーバーや Node.js は不要です。画面の言語は日本語・韓国語・英語から選べます。
 
-- Current speed, lane, and obstacle status
-- Probability distribution for each action
-- Expected value (EV) for each action
-- Selected action at each decision step
-- Cumulative statistics (distance, obstacle avoidance, lane changes, risky events)
-- Decision logs
+1. 右上で「日本語」を選び、シナリオを「前方車両の急ブレーキ」、シードを `42` に設定して「期待報酬 (EV)」で再生します。
+2. 一時停止し、タイムラインやコマ送りで開始 1.0 秒後の判断を確認します。各候補の得点と、車線変更が可能かどうかに注目してください。
+3. 同じ条件でルールベースの走行と比較します。判断履歴と走行指標を照らし合わせ、必要に応じて比較結果を CSV で保存します。
 
-## Key Features
+**この例で最初に判断が分かれるのは 1.0 秒後です。** どちらの走行でも自車の速度は 81 km/h、前方の車との間隔は約 33.5 m です。期待報酬方式は減速（75.3 点）を続け、ルールベース方式は直進（60.5 点）を選びます。先行車が実際に急減速する前に差が生じます。
 
-- Probabilistic decision-making simulation
-- Expected value (EV) calculation for each action
-- Intuitive web-based visualization
-- Cumulative statistics and decision logs
-- Start / reset controls and simulation speed control
+| シナリオ | 観察するポイント |
+| --- | --- |
+| 高速道路 (`highway`) | 遅い先行車に追いついたときの車線変更 |
+| 前方車両の急ブレーキ (`braking`) | 先行車の急減速に対する反応 |
+| 混雑した道路 (`dense`) | 隣の車線に十分な間隔がないときの判断 |
+| 渋滞からの再発進 (`blocked`) | 全車線の渋滞に伴う停止と再発進 |
 
-## Decision Flow
+## 行動の決め方
 
-1. Read the current vehicle state (speed, lane) and environment (obstacle ahead).
-2. Generate candidate actions:
-   - Go straight
-   - Decelerate
-   - Change lane (left / right)
-   - Emergency stop
-3. For each action, estimate its risk and reward, then compute:
-   - Probability of choosing the action
-   - Expected value based on the situation
-4. Select the most reasonable action according to the EV and probability.
-5. Update the vehicle state, statistics, and logs on the UI.
-6. Repeat the process to simulate the autonomous driving decision loop.
+1 回の走行は最長 60 秒です。車両の位置と速度を 0.05 秒ごとに更新し、0.5 秒ごとに直進・左への車線変更・右への車線変更・減速・急ブレーキの 5 候補を評価します。両方の方策に同じ実行条件を適用します。
 
-## Tech Stack
+期待報酬方式では、行動を 3 秒間続けると仮定し、前方の車が速度を維持する場合とブレーキをかける場合の報酬を計算します。進んだ距離、車間の余裕、操作による負担を評価し、モデル上の制動確率 $p$ で重み付けします。
 
-- HTML
-- CSS
-- JavaScript
+$$
+Q(s,a) = (1-p) R_{\mathrm{cruise}}(s,a) + p R_{\mathrm{brake}}(s,a)
+$$
 
-## What I Learned
+実行可能な候補のうち $Q$ が最大の行動を選びます。ルールベース方式では、車間距離などの条件で行動を決めます。両者の得点を同じ尺度で見比べられるため、ルールが最高得点の候補と異なる行動を選んだ場面を調べられます。
 
-- How to design and implement state-based decision logic in a simulation environment
-- How to use probability distributions and expected values for action selection
-- How to visualize internal decision processes in a browser UI
-- How to record and interpret logs and statistics for analysis
+旧版では確率に従って行動を抽選し、選択後に得点を表示していました。新版では、期待報酬方式の選択に上記の式を直接使います。また、車体の重なりを検出した時点で走行を終了し、衝突として記録します。
 
-## Future Work
+## 開発と検証
 
-- Add more diverse road environments and events
-- Improve the reward / risk functions for each action
-- Compare rule-based decision making with reinforcement learning or optimization-based methods
-- Add scenario-based performance metrics and analysis tools
+Node.js 24 以上と npm を使用します。リポジトリのルートで実行してください。
 
-## How to Run
+```sh
+npm ci
+npm run check
+```
 
-1. Clone this repository.
-2. Open `autonomous-driving-simulator.html` in a modern web browser.
-3. Click **Start** to begin the simulation, and use the controls to adjust the speed or reset the environment.
+`check` は型検査、テスト、ビルドを順に実行します。静的配信用の出力は `dist/index.html` です。テストではシードによる再現性、両方策の交通条件の一致、期待報酬の計算、停止・再発進、衝突後の終了などを検証します。
 
----
+| コマンド | 実行内容 |
+| --- | --- |
+| `npm test` | テストのみ |
+| `npm run build` | ブラウザー版をビルド |
+| `npm run bench` | 各シナリオで 100 シードを両方策に適用（計 800 走行） |
+| `npm run bench -- 20 42` | 各シナリオでシード 42 から 61 までを使用（計 160 走行） |
 
-## Japanese Summary / 日本語概要
+プッシュとプルリクエストで CI が動作します。GitHub Pages に公開する場合は、リポジトリの **Settings → Pages** で配信元を **GitHub Actions** に設定し、**Actions** から Pages 用ワークフローを手動で実行します。
 
-このプロジェクトは、自動運転車の意思決定プロセスをシミュレーションするための Web ベースのツールです。  
-車両の現在状態（速度・車線）や前方障害物の有無に応じて、直進、減速、車線変更、急停止などの行動候補ごとに確率分布と期待値を計算し、最も合理的な行動を選択します。
+## 適用範囲
 
-### 特徴
+周囲の車は自車の行動に反応しません。制動確率と報酬の重みは学習用の仮定です。得点は行動を比較するための相対的な評価値です。比較結果はこのモデルとシナリオに限られ、実車の制御や安全性評価には使用できません。
 
-- 行動候補ごとの確率分布と期待値（EV）の計算
-- 行動選択プロセスの可視化（現在状態・選択された行動・ログなど）
-- 走行距離、障害물 회피回数、車線変更回数、危険イベント数などの統計表示
-- シミュレーションの開始・初期化・速度調整機能
-
-### 使用技術
-
-- HTML
-- CSS
-- JavaScript
-
-このシミュレータを通じて、「自動運転車がどのように状況を判断し、どのような基準で行動を選択するのか」を、直感的に理解できるように設計しました。
-
-## Author
-
-Ajou University Software Student / Portfolio Project
+設計、実装、テスト、文書の作成には生成 AI を活用しています。計算の前提と判定条件は [モデル仕様](docs/model.md) と [エンジンのテスト](tests/engine.test.mjs) で確認できます。
