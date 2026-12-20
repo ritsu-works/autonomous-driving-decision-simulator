@@ -1,514 +1,209 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ko">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>자율주행 확률적 의사결정 시뮬레이션</title>
-<style>
-  *{margin:0;padding:0;box-sizing:border-box;}
-  body{background:#0f0f1a;color:#e0e0e0;font-family:'Segoe UI',sans-serif;
-       display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:16px;}
-  h1{font-size:1.3rem;color:#7dd3fc;margin-bottom:12px;text-align:center;letter-spacing:1px;}
-  .container{display:flex;gap:16px;width:100%;max-width:1000px;flex-wrap:wrap;justify-content:center;}
-  canvas{border:2px solid #334155;border-radius:10px;flex-shrink:0;}
-  .panel{display:flex;flex-direction:column;gap:10px;min-width:260px;flex:1;}
-  .card{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:14px;}
-  .card h3{font-size:.75rem;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;}
-  .state-row{display:flex;justify-content:space-between;align-items:center;margin:5px 0;font-size:.85rem;}
-  .badge{padding:2px 10px;border-radius:20px;font-size:.75rem;font-weight:bold;}
-  .badge-go{background:#166534;color:#86efac;} .badge-slow{background:#713f12;color:#fde68a;}
-  .badge-stop{background:#7f1d1d;color:#fca5a5;} .badge-left{background:#1e3a5f;color:#93c5fd;}
-  .badge-right{background:#3b1f6e;color:#c4b5fd;}
-  .prob-bar-wrap{margin:6px 0;}
-  .prob-label{display:flex;justify-content:space-between;font-size:.78rem;margin-bottom:3px;}
-  .prob-bar-bg{background:#0f172a;border-radius:4px;height:10px;overflow:hidden;}
-  .prob-bar{height:10px;border-radius:4px;transition:width .3s;}
-  .ev-box{background:#0f172a;border-radius:8px;padding:10px;margin-top:6px;}
-  .ev-row{display:flex;justify-content:space-between;font-size:.8rem;margin:3px 0;}
-  .chosen{color:#34d399;font-weight:bold;}
-  .log{height:130px;overflow-y:auto;font-size:.75rem;line-height:1.7;color:#94a3b8;}
-  .log span{display:block;}
-  .log .log-go{color:#86efac;} .log .log-slow{color:#fde68a;}
-  .log .log-change{color:#93c5fd;} .log .log-stop{color:#fca5a5;}
-  .controls{display:flex;gap:10px;margin-top:6px;flex-wrap:wrap;}
-  button{padding:7px 16px;border:none;border-radius:7px;cursor:pointer;font-size:.82rem;font-weight:bold;}
-  .btn-start{background:#0ea5e9;color:#fff;} .btn-start:hover{background:#38bdf8;}
-  .btn-pause{background:#475569;color:#fff;} .btn-pause:hover{background:#64748b;}
-  .speed-row{display:flex;align-items:center;gap:8px;font-size:.8rem;}
-  input[type=range]{flex:1;accent-color:#7dd3fc;}
-  .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
-  .stat-item{background:#0f172a;border-radius:7px;padding:8px;text-align:center;}
-  .stat-val{font-size:1.2rem;font-weight:bold;color:#7dd3fc;}
-  .stat-lbl{font-size:.68rem;color:#64748b;margin-top:2px;}
-</style>
-</head>
-<body>
-<h1>🚗 자율주행 확률적 의사결정 시뮬레이션</h1>
-<div class="container">
-  <canvas id="sim" width="480" height="560"></canvas>
-  <div class="panel">
-    <div class="card">
-      <h3>📍 현재 상태</h3>
-      <div class="state-row"><span>속도</span><span id="spd">0 km/h</span></div>
-      <div class="state-row"><span>차선</span><span id="lane">1차선</span></div>
-      <div class="state-row"><span>전방 장애물</span><span id="obs">없음</span></div>
-      <div class="state-row"><span>현재 행동</span><span id="action" class="badge badge-go">GO</span></div>
-    </div>
-    <div class="card">
-      <h3>📊 행동별 확률 분포</h3>
-      <div class="prob-bar-wrap"><div class="prob-label"><span>직진 유지</span><span id="p-go">0%</span></div>
-        <div class="prob-bar-bg"><div class="prob-bar" id="bar-go" style="width:0%;background:#34d399"></div></div></div>
-      <div class="prob-bar-wrap"><div class="prob-label"><span>감속</span><span id="p-slow">0%</span></div>
-        <div class="prob-bar-bg"><div class="prob-bar" id="bar-slow" style="width:0%;background:#fbbf24"></div></div></div>
-      <div class="prob-bar-wrap"><div class="prob-label"><span>차선 변경 (좌)</span><span id="p-left">0%</span></div>
-        <div class="prob-bar-bg"><div class="prob-bar" id="bar-left" style="width:0%;background:#60a5fa"></div></div></div>
-      <div class="prob-bar-wrap"><div class="prob-label"><span>차선 변경 (우)</span><span id="p-right">0%</span></div>
-        <div class="prob-bar-bg"><div class="prob-bar" id="bar-right" style="width:0%;background:#c084fc"></div></div></div>
-      <div class="prob-bar-wrap"><div class="prob-label"><span>급정지</span><span id="p-stop">0%</span></div>
-        <div class="prob-bar-bg"><div class="prob-bar" id="bar-stop" style="width:0%;background:#f87171"></div></div></div>
-    </div>
-    <div class="card">
-      <h3>🔢 기댓값(EV) 계산</h3>
-      <div class="ev-box">
-        <div class="ev-row"><span>직진</span><span id="ev-go">-</span></div>
-        <div class="ev-row"><span>감속</span><span id="ev-slow">-</span></div>
-        <div class="ev-row"><span>차선변경</span><span id="ev-lane">-</span></div>
-        <div class="ev-row"><span>급정지</span><span id="ev-stop">-</span></div>
-        <div class="ev-row" style="margin-top:6px;border-top:1px solid #334155;padding-top:6px;">
-          <span style="color:#94a3b8">선택된 행동</span><span id="ev-chosen" class="chosen">-</span>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0a1019" />
+    <title>LaneLab</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8' fill='%230b1924'/%3E%3Cpath d='M4 30L14 6h3L11 30m21 0L22 6h-3l6 24' fill='%2339e2d5'/%3E%3C/svg%3E"
+    />
+    <style>
+      :root{color-scheme:dark;--bg: #090f18;--card: #111a27;--border: #253142;--muted: #9cacc0;--text: #f1f6ff;--teal: #43e6d2;--blue: #8caaf9;--hot: #ff9c83;--line: #223043;--height: clamp(370px, 31vw, 486px);font-family:Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Pretendard,Apple SD Gothic Neo,Noto Sans KR,Malgun Gothic,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.025em}*{box-sizing:border-box}body,h2,p{margin:0}body{background:var(--bg);color:var(--text);line-height:1.45;min-width:320px}button,input,select{color:inherit;font:inherit;letter-spacing:inherit;font-size:.91rem;border:0;padding:0;background:none;cursor:pointer}input[type=number]{cursor:text}button,.utils,.brand,.nav,nav,.tools,.selectors,.pick,.seedbox,#policyBox,#batchBox,.seg,.player,.scrub,.hud,.speed,.detail,.heading,h2,.subhead,.risk,.camera,#badge,footer,.head{display:flex;align-items:center}button{justify-content:center;gap:8px;font-weight:550;transition:background .16s,color .16s,border-color .16s}button:disabled{opacity:.4;cursor:default}button:hover:not(:disabled),select:hover{color:#fff}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--teal);outline-offset:3px}i{display:inline-flex;align-items:center;justify-content:center;flex:none}i svg,button svg{width:19px;height:19px;display:block}[hidden]{display:none!important}.wrap{width:min(1440px,93%);margin-inline:auto}header{background:#0d141f;border-bottom:1px solid var(--border)}.head{height:70px;gap:clamp(38px,6vw,100px)}.brand{font-size:1.46rem;letter-spacing:-1px;font-weight:750;gap:10px}.brand svg{width:35px;color:var(--teal)}nav{align-self:stretch;gap:30px}.nav{align-self:stretch;position:relative;color:var(--muted);font-weight:600;padding:0 4px;font-size:.96rem}.nav.active{color:var(--teal)}.nav.active:after{content:"";height:3px;background:var(--teal);position:absolute;bottom:-1px;left:0;right:0;border-radius:3px}.utils{margin-left:auto;gap:14px}.divider{width:1px;height:18px;background:var(--border)}.icon{color:#adbed1;width:34px;height:34px;border-radius:8px}.icon:hover:not(:disabled){background:#ffffff0b}.tools,.heading,.subhead,.camera,footer,.hud{justify-content:space-between}.tools{padding:23px 0;gap:12px}.selectors,#policyBox,#batchBox{gap:13px}.pick,.seedbox,.seg,.smallbtn,.primary{position:relative;background:var(--card);border:1px solid #2c394c;border-radius:9px;height:42px}.pick>i:first-child{position:absolute;left:14px;color:#a9b9cb;pointer-events:none}.pick>i:last-child{position:absolute;right:12px;color:#afbed3;pointer-events:none}.pick>i:last-child svg{width:15px}.pick select{appearance:none;padding:0 36px 0 14px;height:100%;font-weight:550;width:100%;border-radius:inherit}.scenario select,.bare select{padding-left:44px}.pick option{color:#fff;background:#152133}.scenario{min-width:195px}.bare{border:0;background:none;color:#c5d1de}.bare select{padding:0 24px 0 27px;font-weight:500;font-size:.88rem}.bare>i:first-child{left:0}.bare>i:last-child{right:0}.seedbox{padding:0 5px 0 14px;gap:10px}.seedbox label,.secondary,.subhead,.risk,.loghead,.metrics small,footer,small{font-size:.86rem;color:var(--muted)}.seedbox input{appearance:textfield;-moz-appearance:textfield;width:4ch;font-weight:600}.seedbox input::-webkit-inner-spin-button,.seedbox input::-webkit-outer-spin-button{appearance:none}#shuffle svg{width:17px}.seg{padding:3px;background:#0d1520;gap:3px}.seg button{height:100%;color:var(--muted);border-radius:6px;padding:0 19px;font-size:.9rem}.seg .active{color:var(--teal);background:#113334;box-shadow:0 0 0 1px #205152 inset}.grid{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(342px,1fr);gap:20px}.card{border:1px solid var(--border);border-radius:16px;background:var(--card);min-width:0;overflow:hidden}.viewer{display:flex;flex-direction:column;min-height:calc(var(--height) + 78px)}.scene{position:relative;isolation:isolate;flex:1;min-height:var(--height);background:#101e30}canvas{display:block;width:100%;height:100%;position:absolute;inset:0}.scene:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#040d1be6,transparent 28%);pointer-events:none}.camera,.hud{position:absolute;z-index:1;inset:18px 20px auto}#badge,#expand{height:34px;background:#061122b8;border:1px solid #adcce32e;border-radius:8px;color:#fff;backdrop-filter:blur(10px)}#badge{padding:0 12px;gap:9px;font-size:.83rem;font-weight:550}#badge b{background:var(--teal);border-radius:50%;width:7px;height:7px;box-shadow:0 0 9px #43e6d26e}#badge[data-state=collision] b{background:var(--hot)}#badge[data-state=paused] b{background:#f3b456}#expand:hover{background:#061122}.hud{inset:auto 28px 22px;align-items:end;color:#fff;text-shadow:0 2px 9px #020817a1;pointer-events:none}.speed{align-items:baseline;gap:9px}.speed strong{font:650 clamp(2.6rem,4.2vw,4.2rem) / 1 Arial,sans-serif;letter-spacing:-.05em}.speed span{color:#e1e8f1;font-weight:500}.detail>div{display:grid;gap:3px;min-width:76px}.detail>div+div{padding-left:22px;border-left:1px solid #e3f0ff4f;margin-left:18px}.detail span{font-size:.84rem;color:#cfdeea}.detail b{font-size:1.22rem;line-height:1.2}.player{gap:10px;padding:0 22px;min-height:76px;background:#121d2b;border-top:1px solid var(--border)}.play,.primary{background:var(--teal);color:#062628;border:0;border-radius:50%;width:42px;height:42px;flex:none}.play:hover:not(:disabled),.primary:hover:not(:disabled){background:#8cf6e7;color:#052b29}.play svg{width:21px;height:21px}.scrub{flex:1;gap:14px;min-width:0;padding:0 10px}.scrub span,.mono,.logrow,.seedbox input,.option b,.metrics b,.score strong,#prob,.values{font-family:SFMono-Regular,Consolas,Liberation Mono,monospace;letter-spacing:-.025em}.scrub span{font-size:.84rem}.scrub span:last-child{color:var(--muted)}input[type=range]{appearance:none;min-width:40px;flex:1;height:24px;background:linear-gradient(90deg,var(--teal) 0 var(--pos, 0%),#344357 var(--pos, 0%)) center/100% 4px no-repeat;margin:0}input[type=range]::-webkit-slider-thumb{appearance:none;width:13px;height:13px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 4px #41ead61f}input[type=range]::-moz-range-thumb{border:0;background:var(--teal);border-radius:50%}.rate{height:34px;background:#1a2737;border-color:#334153}.rate select{font-size:.87rem;padding:0 25px 0 10px;min-width:68px;text-align:center}.rate>i:last-child{right:7px}.viewer.expanded{position:fixed;inset:0;z-index:10;border:0;border-radius:0;min-height:0}.viewer.expanded .scene{min-height:0}body:has(.expanded){overflow:hidden}.analysis,.telemetry,.logs,.overview,.reports{padding:20px 23px}.heading{min-height:28px}h2{font-size:1.06rem;letter-spacing:-.025em;gap:10px;font-weight:650}h2 i{color:var(--teal)}h2 svg{width:20px;height:20px}.heading .icon{margin:-3px -6px -3px 0}.analysis{display:flex;flex-direction:column;gap:15px}.choice{padding:14px;border:1px solid #22514f;background:linear-gradient(110deg,#12373b,#122a32);border-radius:10px;gap:12px;justify-content:flex-start;text-align:left}.choice:hover{border-color:#34a99a}.choice small{display:block;font-weight:500;font-size:.8rem;color:#a0cbce}.choice strong{display:block;letter-spacing:-.035em;font-size:1.13rem;color:var(--teal);margin-top:2px}#turn{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:#144949;color:var(--teal)}#turn svg{width:25px;height:25px}.score{text-align:right;margin-left:auto}.score strong{font-size:1.28rem}.subhead{margin-top:4px}.subhead .mono{font-size:.78rem;color:#8e9fb7}#options{display:grid;gap:5px;flex:1;margin:-6px 0 -2px}.option{display:grid;grid-template-columns:minmax(102px,1fr) minmax(40px,1.22fr) 47px;gap:10px;color:#c7d3df;min-height:31px;text-align:left;width:100%;border-radius:4px;font-weight:500;font-size:.89rem}.option:hover{background:#1b2736}.option>span:first-child{display:flex;align-items:center;gap:9px}.option svg{color:#93a7bf;width:17px}.option b{text-align:right;font-weight:500}.option.chosen,.option.chosen svg{color:var(--teal);font-weight:650}.option.off,.option.off svg{color:#8596ad}.option b.off{font-size:.8rem;font-family:inherit}.bar{background:#263548;height:7px;position:relative;border-radius:20px;overflow:hidden}.bar>span{position:absolute;left:0;top:0;height:100%;background:#6e89b2;border-radius:20px}.chosen .bar>span{background:var(--teal)}.bar>span.neg{background:repeating-linear-gradient(-45deg,#c57968 0 4px,#f89d88 4px 7px)}.risk{justify-content:flex-start;padding:16px 0 0;border-top:1px solid var(--border);font-weight:500}.risk strong{margin-left:auto;color:var(--text);font-size:.94rem}.risk i:last-child svg{width:15px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0}.metrics>div+div{border-left:1px solid var(--border);padding-left:clamp(15px,2vw,34px)}.metrics small,.metrics b{display:block}.metrics b{font-size:1.32rem;margin-top:4px}.metrics b span{font-size:.8rem;color:#a7bacd;font-weight:400}.chartbox{position:relative;height:117px}.chartbox canvas{cursor:crosshair}#chartLabel{display:flex;gap:7px;align-items:center}#chartLabel:before{content:"";width:17px;height:2px;background:var(--teal)}.logrow,.loghead{display:grid;grid-template-columns:1fr 1.35fr .68fr .68fr;text-align:left;width:100%;gap:4px;padding:10px 0;font-size:.86rem}.loghead{border-bottom:1px solid var(--border);margin-top:6px;color:#a0b3c9;font-size:.8rem}.logrow{border-bottom:1px solid #22304388;color:#c9d7e9;font-weight:400}.logrow>span:nth-child(2){font-family:system-ui,sans-serif;font-weight:550}.logrow:first-child>span:nth-child(2){color:var(--teal)}.logrow:hover{background:#1b2736}.logrow>span:nth-child(n+3),.loghead>span:nth-child(n+3){text-align:right}#events{max-height:178px;overflow:auto;scrollbar-width:thin;scrollbar-color:#334958 transparent}footer{padding:22px 0 26px;font-size:.81rem;color:#879ab1;gap:20px}footer span:last-child{white-space:nowrap}dialog{border:1px solid #374860;background:#121e2f;color:inherit;border-radius:18px;width:min(92%,515px);padding:24px;box-shadow:0 20px 60px #020611a1}dialog::backdrop{background:#030913bd;backdrop-filter:blur(4px)}dialog h2{font-size:1.24rem}dialog h3{font-size:1rem;margin:20px 0 5px;color:var(--teal)}dialog p,.overview p{color:#b9cbe0;line-height:1.72;margin-top:12px;word-break:keep-all}.formula{padding:16px 12px;background:#0a1522;border-radius:8px;display:grid;gap:8px;margin-top:14px}.formula span{display:flex;justify-content:space-between;font-size:.95rem}.formula span:last-child{padding-top:10px;border-top:1px solid #28384a;color:var(--teal)}.metrics b .value{font:inherit;color:inherit}:lang(ja) .option{font-size:.85rem;grid-template-columns:115px 1fr 46px}:lang(ja) .choice strong,:lang(en) .choice strong{font-size:1.04rem}@media(min-width:1500px){.analysis{padding:25px 28px;gap:20px}.option{min-height:38px}.choice{padding:17px}}@media(max-width:1120px){.wrap{width:95%}.grid{gap:14px;grid-template-columns:minmax(0,1.9fr) minmax(320px,1fr)}.analysis,.telemetry,.logs{padding:17px}.player{padding:0 15px;gap:6px}.scrub{padding:0 4px;gap:10px}.tools{padding:18px 0}.head{height:65px}.detail>div+div{margin-left:7px;padding-left:12px}.hud{inset:auto 20px 20px}.detail>div{min-width:62px}}@media(max-width:920px){:root{--height: clamp(325px, 50vw, 460px)}.grid{grid-template-columns:1fr 1fr}.viewer,.telemetry{grid-column:1/-1}.analysis{grid-area:2 / 1}.logs{grid-area:2 / 2}.telemetry{grid-row:3}#events{max-height:303px}.head{gap:25px}nav{gap:19px}.seg button{padding:0 12px}#policyBox>.secondary{display:none}.scenario{min-width:0}.selectors{gap:8px}.viewer{min-height:calc(var(--height) + 64px)}.player{min-height:64px}.option{min-height:32px}}@media(max-width:760px){.tools{flex-wrap:wrap;gap:12px}.selectors,#policyBox,#batchBox{width:100%}#policyBox>.secondary{display:inline}.seg{margin-left:auto}.scenario{flex:auto}.seedbox{gap:6px}.head{flex-wrap:wrap;height:auto;gap:0;padding-top:13px}.brand{font-size:1.29rem}.brand svg{width:30px}nav{order:3;width:100%;justify-content:space-around;height:49px;margin-top:5px;gap:0}.nav{flex:1;font-size:.91rem}.wrap{width:93%}.grid{grid-template-columns:1fr;gap:14px}.grid>.card{grid-column:1;grid-row:auto}.choice{padding:12px}.analysis{gap:13px}.analysis .option{min-height:36px}.pick,.seedbox,.seg{height:39px}.utils{gap:8px}.detail{gap:0}.player{gap:4px;min-height:64px;padding:0 12px}.scrub{gap:7px}.speed strong{font-size:2.25rem}.detail b{font-size:1rem}#events{max-height:190px}.metric,.metrics small,.secondary{font-size:.8rem}footer{font-size:.75rem}}@media(max-width:520px){.viewer:not(.expanded) .scene{min-height:clamp(282px,79vw,373px)}.viewer:not(.expanded){min-height:0}.hud{inset:auto 14px 12px}.detail span{font-size:.75rem}.detail b{font-size:.9rem}.detail>div{min-width:36px;gap:1px}.detail>div+div{padding-left:9px;margin-left:9px}.speed{gap:5px}.speed strong{font-size:2rem}.speed span{font-size:.8rem}.camera{inset:12px 12px auto}#badge{height:31px;padding:0 10px}.tools{padding:14px 0;gap:9px}.pick select,.seg button,.seedbox input{font-size:.86rem}.bare select{font-size:.83rem}.scenario select{padding-left:32px;padding-right:22px}.pick>i:first-child{left:8px}.pick>i:last-child{right:7px}.pick>i:first-child svg{width:17px}.bare>i:first-child{left:0}.bare>i:last-child{right:0}.pick.bare{height:34px}.selectors{display:grid;grid-template-columns:minmax(0,1fr) auto}.seedbox{padding-left:10px}.seg button{padding:0 12px}.seg{height:37px}.player{display:grid;grid-template-columns:1fr 44px 50px 44px 1fr;padding:6px 14px 12px;gap:3px}.play{width:38px;height:38px;grid-area:2/3;justify-self:center}#reset{grid-area:2/2}#step{grid-area:2/4;justify-self:end}.scrub{grid-area:1/1/2/-1;padding:0;gap:11px;min-height:29px}.scrub span{font-size:.78rem}.rate{grid-area:2/5;justify-self:end}.metrics{grid-template-columns:1fr 1fr;gap:12px 0;margin:16px 0}.metrics>div:nth-child(3){padding:0;border:0}.metrics b{font-size:1.19rem}.analysis,.telemetry,.logs,.overview,.reports{padding:15px}.heading h2{font-size:1rem}#chartLabel{font-size:.75rem}.logrow,.loghead{grid-template-columns:1fr 1.6fr .64fr .66fr}.card{border-radius:13px}footer{flex-wrap:wrap;gap:7px}}@media(max-width:395px){#policyBox>.secondary{display:none}.seg{width:100%}.seg button{flex:1;padding:0 3px}.seedbox{padding:0 3px 0 7px;gap:3px}.scenario select{padding-left:8px}.scenario>i:first-child{display:none}.logrow{font-size:.8rem}.detail span{font-size:.72rem}}@media(max-height:500px)and (orientation:landscape){.viewer.expanded .player{min-height:56px}.viewer.expanded .camera{top:9px}.viewer.expanded .hud{bottom:10px}}@media(max-width:520px){.selectors.long-seed{grid-template-columns:1fr}.selectors>.seedbox{justify-content:space-between}}#run{width:auto;min-width:100px;padding:0 19px;border-radius:9px}#run svg{width:16px}#csv{height:34px;padding:0 12px;font-size:.88rem;background:#192637;border-color:#314359}#csv svg{width:16px;color:var(--teal)}#csv:hover:not(:disabled){background:#24364c}#batch{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}#batchText{font-size:.93rem;overflow-wrap:anywhere;margin-top:7px}#progress{width:100%;height:8px;accent-color:var(--teal);margin-top:17px}#batch .footnote{font-size:.86rem;color:var(--muted);margin-top:18px}.cmp-key{display:flex;align-items:center;gap:24px;flex-wrap:wrap;font-size:.94rem;font-weight:600;margin:18px 0 12px}.cmp-key span{display:flex;gap:8px;align-items:center}.cmp-key i{width:16px;height:5px;border-radius:4px;background:currentColor}.cmp-ev{color:var(--teal)}.cmp-rule{color:var(--blue)}.cmp-charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:clamp(26px,4vw,70px)}.cmp-metric{padding:18px 0 15px;border-top:1px solid var(--border)}.cmp-metric:nth-last-child(-n+3){border-bottom:1px solid var(--border)}.cmp-metric h3{display:flex;align-items:baseline;gap:8px;font-size:.96rem;font-weight:600;margin:0 0 9px}.cmp-metric small{font-weight:450}.cmp-line{display:grid;grid-template-columns:1fr 7ch;align-items:center;gap:13px;padding:2px 0}.cmp-line b{font-size:.95rem;font-weight:550;text-align:right}.cmp-track{height:9px;background:#243346;overflow:hidden;border-radius:5px}.cmp-track i{display:block;background:currentColor;height:100%;border-radius:inherit}#batch .reports .heading{gap:5px 20px;flex-wrap:wrap}#rows{max-height:425px;overflow:auto;scrollbar-width:thin;scrollbar-color:#334958 transparent;margin-top:12px}#rows table{border-spacing:0;width:100%;white-space:nowrap;font-size:.91rem;text-align:right}#rows th{font-weight:500;color:var(--muted);font-size:.83rem;position:sticky;top:0;z-index:1;background:var(--card);border-bottom:1px solid var(--border)}#rows th,#rows td{padding:10px;line-height:1.35}#rows td{color:#d6e1ef}#rows th:first-child,#rows td:first-child{text-align:left;padding-left:0}#rows th:nth-child(2),#rows td:nth-child(2){text-align:left}#rows th:last-child,#rows td:last-child{padding-right:6px}#rows tbody+tbody tr:first-child td{border-top:1px solid var(--border)}#rows tbody tr{cursor:pointer}#rows tbody tr:hover,#rows tbody tr:focus-within{background:#1a2838}#rows td.cmp-hit{color:var(--hot)}#rows button{border-radius:5px;font-size:.875rem;line-height:1.5;justify-content:flex-start}#rows button svg{width:11px;height:12px}#rows button:hover{color:inherit;text-decoration:underline}@media(max-width:920px){.cmp-charts{grid-template-columns:repeat(2,minmax(0,1fr))}.cmp-metric:nth-last-child(3){border-bottom:0}}@media(max-width:640px){#batchBox{flex-wrap:wrap;gap:10px}#batchBox .pick{margin-left:auto}#run{padding:0 14px;min-width:80px}#batch{gap:14px}.cmp-key{gap:8px 16px;font-size:.875rem}.cmp-charts{grid-template-columns:minmax(0,1fr)}.cmp-metric{padding:12px 0}.cmp-metric:nth-last-child(2){border-bottom:0}.cmp-metric h3{margin-bottom:6px}#rows th,#rows td{padding:10px 8px}#rows td{font-size:.865rem}#rows th:nth-child(n+4):nth-child(-n+7),#rows td:nth-child(n+4):nth-child(-n+7){display:none}#rows th:nth-child(3){font-size:0}#rows th:nth-child(3):after{content:"km/h";font-size:.82rem}}
+
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap head">
+        <div class="brand">
+          <svg viewBox="0 0 38 32" aria-hidden="true">
+            <path
+              d="M1 29 13 3h4L10 29zm13 0 2-8h5l2 8zm3-12 1-6h1.6l.8 6zm10 12L20 3h4l12 26z"
+              fill="currentColor"
+            /></svg
+          >LaneLab
+        </div>
+        <nav>
+          <button id="drive" class="nav active"><i data-icon="wheel"></i><span data-t="drive"></span></button>
+          <button id="compare" class="nav"><i data-icon="compare"></i><span data-t="compare"></span></button>
+        </nav>
+        <div class="utils">
+          <label class="pick bare"
+            ><i data-icon="globe"></i
+            ><select id="language" aria-label="Language">
+              <option value="ko">한국어</option>
+              <option value="ja">日本語</option>
+              <option value="en">English</option></select
+            ><i data-icon="down"></i
+          ></label>
+          <div class="divider"></div>
+          <button id="help" class="icon" data-tip="help"><i data-icon="help"></i></button>
         </div>
       </div>
-    </div>
-    <div class="card">
-      <h3>📈 누적 통계</h3>
-      <div class="stat-grid">
-        <div class="stat-item"><div class="stat-val" id="st-dist">0</div><div class="stat-lbl">이동 거리(m)</div></div>
-        <div class="stat-item"><div class="stat-val" id="st-avoid">0</div><div class="stat-lbl">장애물 회피</div></div>
-        <div class="stat-item"><div class="stat-val" id="st-change">0</div><div class="stat-lbl">차선 변경</div></div>
-        <div class="stat-item"><div class="stat-val" id="st-risk">0</div><div class="stat-lbl">위험 이벤트</div></div>
+    </header>
+    <main class="wrap">
+      <section class="tools">
+        <div class="selectors">
+          <label class="pick scenario"
+            ><i data-icon="road"></i
+            ><select id="scenario" data-tip="scenario">
+              <option value="highway" data-t="highway"></option>
+              <option value="braking" data-t="braking"></option>
+              <option value="dense" data-t="dense"></option>
+              <option value="blocked" data-t="blocked"></option></select
+            ><i data-icon="down"></i
+          ></label>
+          <div class="seedbox">
+            <label for="seed" data-t="seed"></label
+            ><input id="seed" type="number" min="0" max="4294967295" value="42" inputmode="numeric" /><button
+              class="icon"
+              id="shuffle"
+              data-tip="shuffle"
+            >
+              <i data-icon="shuffle"></i>
+            </button>
+          </div>
+        </div>
+        <div id="policyBox">
+          <span data-t="policy" class="secondary"></span>
+          <div class="seg">
+            <button id="ev" data-t="ev" class="active"></button><button id="rule" data-t="rule"></button>
+          </div>
+        </div>
+        <div id="batchBox" hidden>
+          <label for="count" data-t="trials" class="secondary"></label
+          ><label class="pick"
+            ><select id="count" data-tip="trials">
+              <option>1</option>
+              <option selected>10</option>
+              <option>50</option>
+              <option>100</option></select
+            ><i data-icon="down"></i
+          ></label>
+          <button class="primary" id="run"><i data-icon="play"></i><span data-t="run"></span></button>
+        </div>
+      </section>
+      <div id="simulation" class="grid">
+        <section class="card viewer" id="viewer">
+          <div class="scene">
+            <canvas id="road" data-tip="scene"></canvas>
+            <div class="camera">
+              <span id="badge"><b></b><span id="state"></span></span
+              ><button class="icon" data-tip="expand" id="expand"><i data-icon="expand"></i></button>
+            </div>
+            <div class="hud">
+              <div class="speed"><strong id="velocity"></strong><span>km/h</span></div>
+              <div class="detail">
+                <div><span data-t="gap"></span><b id="gap"></b></div>
+                <div><span data-t="lane"></span><b id="lane"></b></div>
+              </div>
+            </div>
+          </div>
+          <div class="player">
+            <button class="play" id="play" data-tip="play"></button>
+            <button class="icon" data-tip="step" id="step"><i data-icon="step"></i></button>
+            <button class="icon" data-tip="reset" id="reset"><i data-icon="reset"></i></button>
+            <div class="scrub">
+              <span id="time"></span
+              ><input type="range" id="seek" min="0" max="60" step="0.05" value="0" data-tip="time" /><span
+                id="duration"
+              ></span>
+            </div>
+            <label class="pick rate"
+              ><select id="rate" data-tip="rate">
+                <option value="0.25">0.25×</option>
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+                <option value="5">5×</option></select
+              ><i data-icon="down"></i
+            ></label>
+          </div>
+        </section>
+        <section class="card analysis">
+          <div class="heading">
+            <h2><i data-icon="brain"></i><span data-t="analysis"></span></h2>
+            <button id="explain" data-tip="explain" class="icon"><i data-icon="info"></i></button>
+          </div>
+          <button class="choice" id="choice">
+            <span id="turn"></span><span><small data-t="selected"></small><strong id="action"></strong></span>
+            <span class="score"><small>EV</small><strong id="score"></strong></span>
+          </button>
+          <div class="subhead"><span data-t="ranking"></span><span class="mono">−100 … +100</span></div>
+          <div id="options"></div>
+          <button id="risk" class="risk">
+            <i data-icon="brake"></i><span data-t="prob"></span><strong id="prob"></strong
+            ><i data-icon="info"></i>
+          </button>
+        </section>
+        <section class="card telemetry">
+          <div class="heading">
+            <h2><i data-icon="pulse"></i><span data-t="telemetry"></span></h2>
+            <span class="secondary" id="chartLabel"></span>
+          </div>
+          <div class="metrics" id="metrics"></div>
+          <div class="chartbox"><canvas id="chart" data-tip="chart"></canvas></div>
+        </section>
+        <section class="card logs">
+          <div class="heading">
+            <h2><i data-icon="history"></i><span data-t="history"></span></h2>
+            <button id="download" class="icon" data-tip="download"><i data-icon="download"></i></button>
+          </div>
+          <div class="loghead">
+            <span data-t="at"></span><span data-t="what"></span><span>km/h</span><span>EV</span>
+          </div>
+          <div id="events"></div>
+        </section>
       </div>
-    </div>
-    <div class="card"><h3>📋 결정 로그</h3><div class="log" id="log"></div></div>
-    <div class="card">
-      <h3>⚙️ 컨트롤</h3>
-      <div class="controls">
-        <button class="btn-start" id="btn-toggle" onclick="toggleSim()">▶ 시작</button>
-        <button class="btn-pause" onclick="resetSim()">↺ 초기화</button>
+      <section id="batch" hidden>
+        <div class="card overview">
+          <div class="heading">
+            <h2><i data-icon="compare"></i><span data-t="compare"></span></h2>
+            <button class="smallbtn" id="csv"><i data-icon="download"></i>CSV</button>
+          </div>
+          <p id="batchText" aria-live="polite"></p>
+          <progress id="progress" hidden></progress>
+          <div id="bars"></div>
+          <p class="footnote" data-t="method"></p>
+        </div>
+        <div class="card reports">
+          <div class="heading">
+            <h2><i data-icon="list"></i><span data-t="reports"></span></h2>
+            <span class="secondary" data-t="replay"></span>
+          </div>
+          <div id="rows"></div>
+        </div>
+      </section>
+      <footer><span data-t="caution"></span><span>LaneLab &nbsp; / &nbsp; v2.0</span></footer>
+    </main>
+    <dialog id="dialog" aria-labelledby="title">
+      <div class="heading">
+        <h2 id="title"></h2>
+        <button class="icon" data-tip="close" id="close"><i data-icon="close"></i></button>
       </div>
-      <div class="speed-row" style="margin-top:10px;">
-        <span>시뮬레이션 속도</span>
-        <input type="range" id="simspeed" min="1" max="5" value="2" oninput="updateSimSpeed(this.value)">
-        <span id="speed-lbl">x2</span>
-      </div>
-    </div>
-  </div>
-</div>
-<script>
-const canvas = document.getElementById('sim');
-const ctx    = canvas.getContext('2d');
-const W = canvas.width, H = canvas.height;
+      <div id="dialogContent"></div>
+    </dialog>
+    <script>
+      "use strict";(()=>{var ue=27.77777777777778,st=20/2,ct=2/.05,lt=["keep","left","right","slow","stop"],dt={highway:.12,braking:.32,dense:.22,blocked:.15};function ft(e,t){let o=t>>>0;function r(){return o=Math.imul(1664525,o)+1013904223>>>0,o/4294967296}for(let u=0;u<16;u++)r();let a=u=>u*(2*r()-1),s=[],i=[],h=e==="blocked",c=e==="dense";for(let u=0;u<3;u++){let p={highway:[24,17,20],braking:[24,25,24],dense:[18,15,17],blocked:[23,18,21]}[e][u]+a(1.5),d=[];h&&d.push({start:0,end:13+a(1),speed:0}),e==="braking"&&u===1&&d.push({start:2+a(.6),end:6+a(.5),speed:0});for(let l=(h?24:11)+u*3;l<60;l+=17){let b=l+a(2.5);d.push({start:b,end:b+4+a(1.5),speed:p*(.54+a(.23))})}i.push({v:h?0:p,cruise:p,pulses:d,accel:0});let g=l=>s.push({id:s.length+1,lane:u,x:l,v:h?0:p}),n={highway:[75,52,29],braking:[6,38,3],dense:[14,30,21],blocked:[16,85,15]}[e][u]+a(4),f=c?42:h?49:88;!h&&u!==1&&g((c?-24:u===0?-46:-36)+a(3)),!h&&u===1&&e!=="braking"&&g(-85+a(7));for(let l=n;l<950;l+=f+a(f*.18))g(l)}return{traffic:s,streams:i}}function ye(e,t){return Math.abs(e-t)*3.6<=1.85}function se(e,t){let o;for(let r of e.traffic)r.x>=e.ego.x&&ye(t,r.lane)&&(!o||r.x<o.x)&&(o=r);return o}function Me(e){let t=se(e,e.ego.lane);return t?t.x-e.ego.x-4.6:1/0}function te(e){return e==="left"?-1:e==="right"?1:0}function Se(e){return e==="stop"?-7.5:e==="slow"?-2.5:1.8}function Z(e,t,o){return Math.max(t,Math.min(o,e))}function ie(e,t,o,r=ue){if(t===0)return e*o;let a=Z(((t>0?r:0)-e)/t,0,o);return e*o+t*a*(o-a/2)}function Ne(e,t,o){let r=Z(o/2,0,1);return e+(t-e)*r*r*(3-2*r)}function mt(e,t){let o=te(t);if(!o)return null;if(e.originLane!==e.targetLane)return"busy";let r=e.targetLane+o;if(r<0||r>2)return"edge";let{v:a,x:s}=e.ego,i=se(e,e.ego.lane);if(i&&i.x-s-4.6-Math.max(0,a-i.v)*1.2<Math.max(5,.5*a))return"gap";let h=s+ie(a,Se(t),2);for(let c of e.traffic){if(c.lane!==r)continue;let u=c.x>=s,p=u?1:-1,d=4.6+(u?Math.max(10,.95*a):Math.max(13,1.15*c.v));if(p*(c.x-s)<d||p*(c.x+c.v*2-h)<d)return"gap"}return null}function Ie(e,t,o,r){let{v:a,x:s}=e.ego,i=Se(t),h=te(t),c=h?0:(e.ticks-e.shiftStart)*.05,u=e.targetLane+h,p=1;for(let n=.5;n<=3;n+=.5){let f=Ne(e.originLane,u,c+n),l=s+ie(a,i,n),b=Z(a+i*n,0,ue);for(let y of o){if(!ye(f,y.lane))continue;let S=y.x>=s,M=S&&r?-6:0,L=y.x+ie(y.v,M,n)-l,C=(S?L:-L)-4.6;if(C<=0)return-100;let D=Math.max(0,y.v+M*n),z=S?4+1.2*b+.5*Math.max(0,b-D):4+.75*y.v;p=Math.min(p,C/z)}}let d=h?5:t==="slow"?2:t==="stop"&&a>1?15:0,g=ie(a,i,3)/(ue*3);return Z(70*g+30-100*(1-p)-d,-100,100)}function ut(e){let t=se(e,e.ego.lane);e.brakeProbability=t&&e.streams[t.lane].accel<0?.8:dt[e.scenario];let o=e.brakeProbability,r=e.traffic.filter(a=>Math.abs(a.x-e.ego.x)<=170);return lt.map(a=>{let s=mt(e,a),i=s?-100:Ie(e,a,r,!1),h=s?-100:Ie(e,a,r,!0),c=Z((1-o)*i+o*h,-100,100);return{action:a,feasible:s===null,reason:s,score:c,cruiseReward:i,brakeReward:h}})}function ht(e){let t=se(e,e.ego.lane);if(!t)return"keep";let o=t.x-e.ego.x-4.6,r=Math.max(0,e.ego.v-t.v);if(o<4+.5*r+Math.max(0,e.ego.v**2-t.v**2)/15||t.v<1&&o<6)return"stop";if(o>=Math.max(5+1.2*e.ego.v,3.2*r))return"keep";for(let a of e.candidates){if(!te(a.action)||!a.feasible)continue;let s=se(e,e.targetLane+te(a.action));if(!s||s.x>t.x+10)return a.action}return"slow"}function Be(e){e.candidates=ut(e);let t=e.candidates.filter(s=>s.feasible),o=t.reduce((s,i)=>i.score>s.score?i:s),r=o.score<=-100?"stop":o.action,a=e.policy==="ev"?r:ht(e);te(a)&&(e.shiftStart=e.ticks,e.targetLane+=te(a)),e.action=a,e.decisions++,e.events.push({time:e.time,action:a,speed:e.ego.v,gap:Me(e),score:t.find(s=>s.action===a).score})}function W(e,t,o){let r={scenario:e,policy:t,seed:o,...ft(e,o),time:0,ticks:0,decisions:0,done:!1,collision:!1,changes:0,hardBrakes:0,action:"keep",events:[],candidates:[],brakeProbability:0,accel:0,ego:{id:0,x:0,lane:1,v:e==="dense"?18:25},originLane:1,targetLane:1,shiftStart:0};return Be(r),r}function pt(e){for(let t of e.streams){let o=t.pulses.find(a=>a.start<=e.time&&e.time<a.end),r=o?o.speed:t.cruise;t.accel=Z((r-t.v)/.05,-6,2),t.v=Math.max(0,t.v+t.accel*.05)}for(let t of e.traffic){let o=e.streams[t.lane].v;t.x+=(t.v+o)*.05/2,t.v=o}}function X(e){if(e.done)return;pt(e);let{ego:t}=e,o=Se(e.action);t.x+=ie(t.v,o,.05);let r=t.v;t.v=Z(r+o*.05,0,ue);let a=(t.v-r)/.05;if(a<-4&&e.accel>=-4&&e.hardBrakes++,e.accel=a,e.ticks++,e.time=e.ticks/20,e.originLane!==e.targetLane){let s=e.ticks-e.shiftStart;t.lane=Ne(e.originLane,e.targetLane,s*.05),s>=ct&&(e.originLane=e.targetLane,e.changes++)}e.collision=e.traffic.some(s=>Math.abs(s.x-t.x)<=4.6&&ye(s.lane,t.lane)),e.done=e.collision||e.time>=60,!e.done&&e.ticks%st===0&&Be(e)}var Fe=new WeakMap;function _(e,t,o,...r){let a=e.createLinearGradient(0,t,0,o);for(let[s,i]of r)a.addColorStop(s,i);return a}function V(e,t,o,r=0){e.beginPath(),e.moveTo(...t[0]);for(let a=1;a<t.length;a++)e.lineTo(...t[a]);r?(e.strokeStyle=o,e.lineWidth=r,e.stroke()):(e.closePath(),e.fillStyle=o,e.fill())}function O(e,t,o,r,a){let s=e.createRadialGradient(t,o,0,t,o,r);s.addColorStop(0,a),s.addColorStop(1,"transparent"),e.fillStyle=s,e.fillRect(t-r,o-r,r*2,r*2)}function bt(e,t,o,r){let a=1214,s=()=>(a=Math.imul(a,1664525)+1013904223>>>0)/4294967296;e.fillStyle=_(e,0,r,[0,"#07162f"],[.34,"#153b6a"],[.67,"#387ab0"],[.91,"#78b7d4"],[1,"#f2c8a9"]),e.fillRect(0,0,t,r+1),O(e,t*.38,r*.94,r*1.9,"#73c6ff55");for(let c=0;c<90;c++)e.fillStyle="rgba(192,231,255,"+s()*.55+")",e.fillRect(s()*t,s()*r*.56,.9,.9);for(let c=0;c<85;c++){let u=s()*t,p=(.24+s()*.6)*r;e.fillStyle=s()>.5?"#fcddce14":"#19457e2e",e.beginPath(),e.ellipse(u,p,s()*t*.14,s()*o*.004,-.035,0,Math.PI*2),e.fill()}for(let c=0;c<3;c++){let u=[[0,r]],p=0;for(let d=0;d<=t+4;d+=3){let g=d/t,n=c*1.26;p=p*.85+(s()-.5)*o*.006;let f=Math.abs(g-.5)*.75+.12*Math.sin(g*13+n)+.05*Math.cos(g*39+n)+.05*Math.sin(g*79+n);u.push([d,r*(.81+c*.088-f*.65)+p])}u.push([t,r]),V(e,u,["#356596","#264e77","#1b3c60"][c])}let i=(c,u,p,d,g,n=!1)=>{let f=u-d,l=p*.27;e.fillStyle=g?"#0c233f":"#254972",e.fillRect(c,f,p,d),e.fillStyle=g?"#183858":"#376089",e.fillRect(c+p-l,f,l,d),e.fillStyle="#78c5e577",e.fillRect(c,f,p,1),d>r*.24&&(e.fillStyle=g?"#132f4a":"#305881",e.fillRect(c+p*.13,f-p*.25,p*.63,p*.25),(n||s()>.65)&&(e.fillRect(c+p*.42,f-d*.19,1,d*.2),e.fillStyle="#ff9a99",e.fillRect(c+p*.42,f-d*.19,1.3,1.3))),n&&(e.fillStyle="#8adffa",e.fillRect(c+p-l,f,1,d*.83),e.fillRect(c+1,f,1,d*.83),e.fillRect(c+p*.13,f-p*.25,p*.63,1));let b=g?3:2.25,y=g?3.1:2.4;for(let S=f+2;S<u-1;S+=y)for(let M=c+1;M<c+p-1;M+=b){let L=s();L>.61||(e.fillStyle=L<.08?"#ffcf91bf":L<.18?"#70d6ffb0":"#8dcdf451",e.fillRect(M,S,b*.48,g?1.15:.9))}};for(let c=0;c<t;){let u=3+s()*o*.021;i(c,r+1,u,(.045+s()*.24)*r,!1),c+=u+s()*3}for(let[c,u,p]of[[.225,.34,.028],[.276,.48,.032],[.304,.38,.023],[.613,.31,.022],[.648,.57,.032],[.665,.43,.021],[.728,.38,.028]])i(c*t,r+1,p*o,u*r,!0,u>.46);for(let c=0;c<t;){let u=4+s()*o*.035;i(c,r+1,u,(.02+s()*.15+Math.abs(c/t-.5)*.25)*r,!0),c+=u+s()*3}e.fillStyle=_(e,r*.55,r,[0,"#8cdbff00"],[.85,"#5aaafe25"],[1,"#7dc9ef5a"]),e.fillRect(0,r*.55,t,r*.46),e.fillStyle=_(e,r,o,[0,"#445e77"],[.055,"#263e54"],[.23,"#18283b"],[.6,"#111d2e"],[1,"#081322"]),e.fillRect(0,r,t,o-r);for(let c=0;c<t*o*.085;c++){let u=s()*t,p=r+s()*(o-r);e.fillStyle=s()>.45?"#baddfc0b":"#060c1824",e.fillRect(u,p,s()*1.6+.5,.8)}let h=e.createLinearGradient(0,0,t,0);h.addColorStop(0,"#010c22aa"),h.addColorStop(.35,"#0e203300"),h.addColorStop(.65,"#0e203300"),h.addColorStop(1,"#010c22aa"),e.fillStyle=h,e.fillRect(0,0,t,o)}function xt(e,t,o,r,a){let s=567,i=()=>(s=Math.imul(s,1664525)+1013904223>>>0)/4294967296,h=t.height/r;e.fillStyle=_(e,a,r,[0,"#16314c"],[.16,"#10253f"],[.48,"#091833"],[1,"#060f23"]),e.fillRect(0,a,o,r-a);for(let c=0;c<a*.85;c++){let u=c/a;e.globalAlpha=(1-u)*.48,e.drawImage(t,0,Math.floor((a-c-1)*h),t.width,1,(i()-.5)*(3+28*u),a+c,o,1.2)}e.globalAlpha=1;for(let c=0;c<o*.16;c++){let u=i()*o,p=i()<.29,d=(.09+.78*i())*a,g=a+i()*2;e.fillStyle=p?"#f8bd76":"#75cbfc",e.fillRect(u,g,i()*1.7+.6,1.12),c%3===0&&O(e,u,g,5,p?"#ffa251ad":"#00abffa6"),e.fillStyle=p?"#f8b97f":"#85ceff";for(let n=2;n<d;n+=1.21+i()*2.6){let f=n/d,l=(1.5+i()*4)*(.6+2*f);e.globalAlpha=(1-f)*(.13+i()*.53),e.fillRect(u-l/2+(i()-.5)*(2+9*f),g+n,l,.83)}e.globalAlpha=1}for(let c=0;c<o*6;c++){let u=i()*.62;e.fillStyle=i()<.5?"#010b2166":"#8faee417",e.fillRect(i()*o,a+u*r,i()*(5+u*22),.66)}}function vt(e,t,o,r,a,s,i,h){let c=(d,g,n=0)=>V(e,d,g,n),u=(d,g,n,f,l,b=0)=>c([t(d-g/2,n,b),t(d+g/2,n,b),t(d+g/2,f,b),t(d-g/2,f,b)],l);for(let d=-1;d<=1;d++)for(let g of[-.82,.82])u(d*3.6+g,.65,i,520,"#030a171e");for(let d of[-1,1]){u(d*5.4,.13,i,520,d<0?"#ffce80":"#cde6f8"),u(d*5.64,.045,i,520,"#7496af"),u(d*6.14,.91,i,520,"#192b3e");for(let l=i-12-((s+i)%12+12)%12;l<520;l+=12)l+4>i&&(u(d*1.8,.16,Math.max(l,i),l+4,"#daecff"),u(d*1.8,.25,Math.max(l,i),l+4,"#d4f5ff1c")),l>i&&u(d*5.75,.067,l,l+.18,"#c3e7ff");let g=i-4.2,n=(l,b,y,S)=>c([t(d*l,g,b),t(d*l,520,b),t(d*l,520,y),t(d*l,g,y)],S);n(7.1,0,1.18,"#0a1829"),n(6.62,0,.36,"#1a3046"),n(6.62,.32,.38,"#486078"),n(6.62,.19,.23,"#0e1f30");for(let l=g+3-((s+g)%3+3)%3;l<520;l+=3){let b=h(l);c([t(d*6.74,l,.27),t(d*6.74,l,1.06)],"#2a455e",Math.max(.25,b*.12)),c([t(d*6.78,l,.27),t(d*6.78,l,1.06)],"#738ba7",Math.max(.15,b*.046))}for(let l of[.54,.97])n(6.6,l-.08,l+.088,"#3b526d"),n(6.6,l-.03,l+.03,"#1d324a"),n(6.6,l+.05,l+.085,"#8aa9c4");for(let l=g+9-((s+g)%9+9)%9;l<520;l+=9){let[b,y]=t(d*6.57,l,.97),S=Math.max(.55,.07*h(l));O(e,b,y,S*4,"#ffb665c4"),e.fillStyle="#ffdb9b",e.fillRect(b-S*.5,y-S*.56,S,S*1.12)}let f=33;for(let l=f*9+f-(s+f-15)%f;l>g;l-=f){let b=h(l),y=7.5*d,[S,M]=t(d*5.36,l,6.68);c([t(y,l,0),t(y,l,5.94),t(y-d*.55,l,6.4),t(y-d*1.68,l,6.74),t(d*5.36,l,6.74)],"#142a41",Math.max(1,.095*b)),c([t(y-d*.045,l,.15),t(y-d*.045,l,5.92)],"#4b6e8b",Math.max(.35,.026*b)),c([t(y-d*1.72,l,6.68),t(d*5.36,l,6.68)],"#defaff",Math.max(1,.075*b)),O(e,S+d*.1*b,M,b*1.3,"#65cfff96"),O(e,S+d*.1*b,M,b*.45,"#cafbffbd");let[L,C]=t(d*5.36,l,0);e.save(),e.translate(L,C),e.scale(1.7,.4),O(e,0,0,b*2,"#9cd5ff16"),e.restore()}}e.fillStyle=_(e,a,a+r*.235,[0,"#80bce6a0"],[.26,"#65b0ee3a"],[1,"#30699400"]),e.fillRect(0,a,o,r*.235)}function yt(e,t,o){let r=(o.ego.lane-1)*3.6,a=(o.ticks-o.shiftStart)*.05,s=Math.max(1,o.ego.v),i=Math.min(56,Math.max(12,s*2.15));for(let n of o.traffic)n.lane===o.targetLane&&n.x>o.ego.x&&(i=Math.min(i,n.x-o.ego.x-2.6));let h=n=>{let f=Math.min(1,(a+n/s)/2);return(o.originLane+(o.targetLane-o.originLane)*f*f*(3-2*f)-1)*3.6},c=n=>Array.from({length:41},(f,l)=>{let b=i*l/40;return t(h(b)+n,b)}),u=_(e,t(0,0)[1],t(0,i)[1],[0,"#11f3dc96"],[.57,"#0ae7e686"],[.9,"#12cef15c"],[1,"#15e9fd11"]),p=_(e,t(0,0)[1],t(0,i)[1],[0,"#4dfffa"],[.75,"#50fff5df"],[1,"#14bfe740"]);V(e,[...c(-1.12),...c(1.12).reverse()],u);for(let n of[-1,1])V(e,c(n*1.12),"#0afff53d",5),V(e,c(n*1.12),p,1.6);let d=i<7?0:Math.min(5,Math.ceil(i/8)),g=o.ego.x*.018%1;for(let n=0;n<d;n++){let f=(n+g)/d,l=i*f;if(l<1)continue;let b=(y,S)=>t(h(l+S)+y,l+S);e.save(),e.globalAlpha=f>.78?(1-f)/.22:1,V(e,[b(-.61,0),b(0,1.56),b(.61,0),b(.61,-.83),b(0,.7),b(-.61,-.83)],"#9dfffb"),e.restore()}for(let n of[2.56,3.44,4.48]){e.save(),e.setLineDash(n>4?[3,6]:[]);let f=Array.from({length:97},(l,b)=>{let y=b*Math.PI/48;return t(r+Math.sin(y)*n*.81,Math.cos(y)*n)});V(e,f,n<3?"#38eee96a":"#38eee942",1),e.restore()}}var Mt=[["#b4fff9","#4bf1e8","#06c6cc","#087185","#073045"],["#e4eef6","#b9cfdd","#93acc3","#536e87","#1e3145"],["#e0f1ff","#8bb0e3","#4c7fbd","#274575","#0c1e35"],["#fdffff","#f2f9ff","#d3ddeb","#697c92","#26384a"],["#9ab7d0","#647f9c","#435970","#27394d","#101c32"]];function St(e,t,o,r,a,s,i){let h=o===r,c=(o.lane-1)*3.6,u=o.x-r.x,p=h?Math.sin((o.lane-Math.floor(o.lane))*Math.PI)*Math.sign(s-o.lane)*.095:0,d=Math.cos(p),g=Math.sin(p),n=(m,T,E)=>t(c+d*m+g*T,u+d*T-g*m,E),f=(m,T,E=0)=>V(e,m,T,E),l=(m,T,E,$,j,me)=>f([n(m,E,$),n(T,E,$),n(T,E,$+j),n(m,E,$+j)],me),[b,y,S,M,L]=Mt[h?0:1+Math.abs(o.id)%4],[C,D]=n(0,0,0),z=n(0,1.05,1.42)[1],ee=n(0,-2.28,.04)[1];if(ee<0||z>e.canvas.height+20)return;let Pe=(m,T,E,$,j)=>O(e,...n(m,T,E),a*$,j);e.save(),u>70&&(e.globalAlpha=Math.max(.09,1-(u-70)/190)),h&&(O(e,C,D,a*2.2,"#00fbed52"),O(e,C,ee,a*1.65,"#07f5df3d"));for(let m=0;m<3;m++){let T=1.18-m*.09;f([n(-T,-2.19,0),n(-T,1.99,0),n(0,2.46,0),n(T,1.99,0),n(T,-2.19,0),n(.73,-2.53,0),n(-.73,-2.53,0)],"#02061490")}if(a<6){l(-.92,.92,-2.21,0,.96,M),l(-.71,.71,-1.2,.95,.48,L),f([n(-.65,.6,1.4),n(.65,.6,1.4)],y,.85),l(-.86,-.35,-2.24,.52,.21,"#ff675c"),l(.35,.86,-2.24,.52,.21,"#ff675c"),e.restore();return}for(let m of[-1,1]){for(let T of[-1.54,1.47])f([n(.69*m,T-.36,.04),n(.92*m,T-.36,.04),n(.92*m,T+.23,.04),n(.92*m,T+.27,.46),n(.69*m,T-.25,.46)],"#060b14");if(f([n(.89*m,-2.13,.15),n(.92*m,1.97,.16),n(.86*m,2.14,.8),n(.75*m,1.25,1.1),n(.69*m,.64,1.4),n(.67*m,-.65,1.4),n(.83*m,-1.65,1.02),n(.91*m,-2.05,.91)],M),f([n(.89*m,-2.15,.23),n(.93*m,1.8,.2),n(.91*m,2,.73),n(.87*m,1.72,.87),n(.86*m,.75,.94),n(.76*m,-1.64,1),n(.91*m,-2.11,.8)],M),a>17&&!h&&m*(C-e.canvas.clientWidth/2)<0){f([n(.925*m,-1.96,.26),n(.925*m,1.91,.26)],L,.06*a),f([n(.922*m,1.72,.72),n(.922*m,-1.74,.72)],S,.04*a);for(let T of[-1.5,1.45]){let E=$=>Array.from({length:20},(j,me)=>n(.93*m,T+$*Math.cos(me*Math.PI/10),.33+$*Math.sin(me*Math.PI/10)));f(E(.355),"#030916"),f(E(.215),"#53637b"),f(E(.17),"#0f2039")}}f([n(.85*m,1.02,.95),n(.67*m,.58,1.37),n(.69*m,-.69,1.37),n(.84*m,-1.48,.98)],"#0c2239"),f([n(.84*m,1,.95),n(.72*m,.58,1.36),n(.69*m,-.68,1.36),n(.84*m,-1.53,.98)],y,.026*a),f([n(.81*m,.63,.86),n(1.04*m,.76,.94),n(1.075*m,.9,.99),n(.87*m,.98,1.02),n(.8*m,.94,1.02)],M),f([n(.84*m,.71,.93),n(1.04*m,.76,.94),n(1.075*m,.9,.99),n(.93*m,.98,1.02)],y),f([n(.88*m,1.15,.89),n(.94*m,-1.45,.86),n(.89*m,-2.14,.81)],b,.02*a)}let rt=_(e,z,ee,[0,b],[.08,y],[.38,S],[1,L]);f([n(-.82,-1.9,.96),n(-.68,-.72,1.39),n(-.64,.54,1.42),n(-.47,.74,1.4),n(.47,.74,1.4),n(.64,.54,1.42),n(.68,-.72,1.39),n(.82,-1.9,.96)],rt);let Ae=_(e,z,ee,[0,"#537894"],[.2,"#172d46"],[.45,"#061325"],[.56,"#183448"],[1,"#38496c"]);if(f([n(-.57,.4,1.43),n(-.36,.53,1.43),n(.36,.53,1.43),n(.57,.4,1.43),n(.57,-.44,1.42),n(-.57,-.44,1.42)],Ae),f([n(-.58,-.56,1.41),n(.58,-.56,1.41),n(.72,-1.58,1.04),n(.58,-1.69,1.02),n(-.58,-1.69,1.02),n(-.72,-1.58,1.04)],Ae),a>12){f([n(-.56,.38,1.43),n(-.35,.53,1.43),n(.33,.53,1.43),n(.57,.38,1.43)],"#e7ffff8a",.018*a),f([n(-.56,-.6,1.41),n(-.66,-1.46,1.08),n(-.35,-1.58,1.04),n(.21,-.6,1.41)],"#83c7ff25"),f([n(.57,-.62,1.41),n(.37,-.62,1.41),n(-.13,-1.66,1.03),n(.02,-1.66,1.03)],"#83c7ff1a");for(let m=0;m<5;m++){let T=-.73-m*.17,E=1.36-.062*m;f([n(-.55,T,E),n(.55,T,E)],"#81b1d835",Math.max(.38,a*.009))}f([n(-.06,-.6,1.4),n(0,-.38,1.52),n(.06,-.6,1.4)],L)}let it=_(e,n(0,-1.64,1)[1],ee,[0,y],[.16,S],[.28,M],[.38,L],[.49,S],[.72,M],[1,L]);f([n(-.72,-1.57,1.03),n(.72,-1.57,1.03),n(.89,-1.89,.96),n(.91,-2.15,.75),n(.9,-2.26,.4),n(.82,-2.18,.2),n(.67,-2.22,.13),n(-.67,-2.22,.13),n(-.82,-2.18,.2),n(-.9,-2.26,.4),n(-.91,-2.15,.75),n(-.89,-1.89,.96)],it),f([n(-.88,-1.96,.95),n(-.66,-2.2,.97),n(0,-2.28,.97),n(.66,-2.2,.97),n(.88,-1.96,.95)],b,.025*a),f([n(-.85,-2.17,.9),n(-.54,-2.27,.86),n(.54,-2.27,.86),n(.85,-2.17,.9),n(.84,-2.23,.68),n(.57,-2.29,.64),n(-.57,-2.29,.64),n(-.84,-2.23,.68)],"#071525");let $e=i?"#ff4441":"#ff524d";f([n(-.8,-2.2,.82),n(-.43,-2.29,.77),n(.43,-2.29,.77),n(.8,-2.2,.82)],$e,Math.max(.65,.026*a));for(let m of[-1,1])Pe(m*.65,-2.26,.76,i?.65:.38,i?"#ff1c13e0":"#ff20169a"),f([n(.82*m,-2.21,.8),n(.78*m,-2.24,.72),n(.54*m,-2.27,.71),n(.39*m,-2.29,.77)],$e,Math.max(.84,.053*a)),f([n(.79*m,-2.23,.79),n(.51*m,-2.29,.76)],"#ffafa0",Math.max(.4,.026*a)),f([n(.87*m,-2.2,.55),n(.74*m,-2.22,.6),n(.4*m,-2.29,.59),n(.68*m,-2.29,.52)],y),f([n(.8*m,-2.22,.38),n(.62*m,-2.29,.37)],"#ff5541",Math.max(.42,.027*a));if(f([n(-.74,-2.26,.21),n(-.54,-2.29,.36),n(.54,-2.29,.36),n(.74,-2.26,.21),n(.6,-2.29,.12),n(0,-2.29,.09),n(-.6,-2.29,.12)],"#071421"),f([n(-.58,-2.27,.19),n(0,-2.3,.15),n(.58,-2.27,.19)],S,.022*a),l(-.23,.23,-2.3,.39,.135,"#182c3d"),l(-.16,.16,-2.31,.42,.066,"#91a6b6"),f([n(-.077,-2.31,.69),n(0,-2.31,.65),n(.077,-2.31,.69)],"#d4ecf6",.027*a),i&&(l(-.23,.23,-.65,1.37,.04,"#ff4034"),Pe(0,-.65,1.37,.36,"#ff403485")),!h&&u>0&&u<95&&a>6){let m=a*1.31,T=Math.max(3,a*.28);e.globalAlpha=Math.min(1,(95-u)/38);for(let E of[-1,1]){let $=C+E*m;for(let j of[z-a*.17,ee+a*.07])f([[$-E*T,j],[$,j],[$,j+(j<D?T:-T)]],"#5ceff0be",1)}}e.restore()}function De(e,t){let o=e.getContext("2d"),r=e.clientWidth,a=e.clientHeight;if(!o||!r||!a)return;let s=Math.min(2,window.devicePixelRatio||1),i=Math.round(r*s),h=Math.round(a*s),c=a*.27,u=Math.min(r/11.5,a/8.9),p=18.4,d=p*u,g=(a*.785-c)/u,n=(t.ego.lane-1)*3.6*.83,f=M=>d/(p+M),l=(M,L,C=0)=>{let D=f(L);return[r/2+(M-n)*D,c+(g-C)*D]},b=d*g/(a-c+2)-p,y=Fe.get(e);if(!y||i!==y.sky.width||h!==y.sky.height){let M=document.createElement("canvas");M.width=e.width=i,M.height=e.height=h;let L=M.getContext("2d");L.scale(i/r,h/a),bt(L,r,a,c);let C=document.createElement("canvas");C.width=i,C.height=h;let D=C.getContext("2d");D.scale(i/r,h/a),xt(D,M,r,a,c),y={sky:M,water:C},Fe.set(e,y)}o.setTransform(i/r,0,0,h/a,0,0),o.drawImage(y.sky,0,0,r,a),o.save(),o.beginPath(),o.moveTo(0,c),o.lineTo(r/2,c),o.lineTo(...l(-6.67,b)),o.lineTo(0,a),o.closePath(),o.moveTo(r,c),o.lineTo(r/2,c),o.lineTo(...l(6.67,b)),o.lineTo(r,a),o.closePath(),o.clip(),o.drawImage(y.water,0,0,r,a),o.restore(),o.lineJoin="round",vt(o,l,r,a,c,t.ego.x,b,f),yt(o,l,t);let S=t.traffic.filter(M=>M.x>t.ego.x+b-5&&M.x<t.ego.x+256);S.push(t.ego),S.sort((M,L)=>L.x-M.x);for(let M of S)St(o,l,M,t.ego,f(M.x-t.ego.x),t.targetLane,(M===t.ego?t.accel:t.streams[M.lane].accel)<-.6)}function Te(e){let t=W(e.scenario,e.policy,e.seed),o=[];for(;;){if(o.push({time:t.time,speed:t.ego.v*3.6}),t.done)return o;for(let r=0;r<5&&!t.done;r++)X(t)}}function _e(e,t){return Math.min(1,Math.max(0,(t-e.getBoundingClientRect().left-31)/(e.clientWidth-48)))*60}function ke(e,t,o){let r=e.clientWidth,a=e.clientHeight;if(!r||!a)return;let s=Math.min(2,window.devicePixelRatio||1),i=e.getContext("2d");(e.width!==Math.round(r*s)||e.height!==Math.round(a*s))&&(e.width=Math.round(r*s),e.height=Math.round(a*s)),i.setTransform(s,0,0,s,0,0),i.clearRect(0,0,r,a);let h=n=>31+n/60*(r-48),c=n=>a-24-n/100*(a-36);i.font="12px Arial,sans-serif",i.lineWidth=1,i.strokeStyle="#2a394a",i.textAlign="right",i.fillStyle="#94a8c0";for(let n of[0,50,100])i.beginPath(),i.moveTo(31,c(n)),i.lineTo(r-17,c(n)),i.stroke(),i.fillText(String(n),23,c(n)+4);i.textAlign="center";for(let n=0;n<=60;n+=r<440?20:10)i.fillText(n+"s",h(n),a-4);let u=h(o.time),p=new Path2D;p.moveTo(h(0),c(t[0].speed));for(let n of t)p.lineTo(h(n.time),c(n.speed));let d=new Path2D(p);d.lineTo(h(t.at(-1).time),c(0)),d.lineTo(31,c(0)),d.closePath();let g=i.createLinearGradient(0,0,0,a-24);g.addColorStop(0,"rgba(41,203,195,.22)"),g.addColorStop(1,"rgba(41,203,195,0)"),i.fillStyle=g,i.fill(d),i.lineJoin="round",i.lineWidth=1.7,i.strokeStyle="#448d98",i.stroke(p),i.save(),i.beginPath(),i.rect(0,0,u,a),i.clip(),i.fill(d),i.strokeStyle="#43e6d2",i.lineWidth=2.5,i.stroke(p),i.restore(),i.strokeStyle="#46e3cd99",i.lineWidth=1,i.beginPath(),i.moveTo(u,5),i.lineTo(u,a-24),i.stroke(),i.fillStyle="#43e6d2",i.beginPath(),i.arc(u,c(o.ego.v*3.6),4.5,0,2*Math.PI),i.fill()}var Tt={wheel:'<circle cx="12" cy="12" r="9.3"/><path d="M3 10q9-5 18 0m-18 1q8 1 8 10m10-10q-8 1-8 10"/><circle cx="12" cy="12" r="1.5"/>',road:'<path d="M3 21 8 3m8 0 5 18M12 4v3m0 4v2m0 4v4"/>',compare:'<path d="M3 20h18M6 16V9m6 7V4m6 12V7"/>',globe:'<circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.4" ry="9.5"/><path d="M3 12h18"/>',down:'<path d="m6 9 6 6 6-6"/>',help:'<circle cx="12" cy="12" r="9.25"/><path d="M9 9a3 3 0 1 1 5 2c-2 1-2 2-2 2.6m0 3h.01"/>',info:'<circle cx="12" cy="12" r="9.25"/><path d="M12 11v5m0-9h.01"/>',shuffle:'<path d="M3 6h2c6 0 6 12 12 12h4m-3-3 3 3-3 3M3 18h2q2 0 4-3m4-6q2-3 4-3h4m-3-3 3 3-3 3"/>',expand:'<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/>',shrink:'<path d="M4 8h4V4m12 4h-4V4M4 16h4v4m12-4h-4v4"/>',play:'<path d="M6.5 4.6Q6.5 3.1 8 4l12 7.2q1.2.8 0 1.6L8 20q-1.5.9-1.5-.6z" fill="currentColor" stroke="none"/>',pause:'<path d="M8 5v14M16 5v14" stroke-width="4"/>',step:'<path d="m5 5 10 7-10 7zM19 5v14"/>',reset:'<path d="M3 4v6h6M3 10a9 9 0 1 1 1.5 8"/>',brain:'<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 19v3m6-3v3M10 10h4v4h-4z"/>',pulse:'<path d="M2 12h5l3-9 4 18 3-9h5"/>',history:'<path d="M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',list:'<path d="M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11"/>',close:'<path d="M5 5l14 14M19 5 5 19"/>',keep:'<path d="M12 21V3m-7 7 7-7 7 7"/>',left:'<path d="M18 21v-6q0-7-7-7H4m5-5L4 8l5 5"/>',right:'<path d="M6 21v-6q0-7 7-7h7m-5-5 5 5-5 5"/>',slow:'<path d="m5 6 7 6 7-6M5 13l7 6 7-6"/>',stop:'<path d="M8 2.5h8L21.5 8v8L16 21.5H8L2.5 16V8zM12 7v6m0 4h.01"/>',brake:'<circle cx="12" cy="12" r="7"/><path d="M4 5a11 11 0 0 0 0 14m16-14a11 11 0 0 1 0 14M12 8v5m0 2.8v.1"/>'};function ne(e){return'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+Tt[e]+"</svg>"}var K="ko";function Oe(e){K=e}var kt={title:["자율주행 의사결정 시뮬레이터","自動運転の意思決定シミュレーター","Driving decision simulator"],drive:["시뮬레이션","シミュレーション","Simulation"],compare:["정책 비교","方策の比較","Compare policies"],help:["사용 방법","使い方","How to use LaneLab"],scenario:["시나리오","シナリオ","Scenario"],highway:["고속도로 주행","高速道路","Highway cruise"],braking:["앞차 급제동","前方車両の急ブレーキ","Sudden braking"],dense:["혼잡한 도로","混雑した道路","Dense traffic"],blocked:["정체 후 출발","渋滞からの再発進","Stop and go"],seed:["시드","シード","Seed"],shuffle:["새 시드로 시작","シードを変更","Randomize seed"],policy:["주행 정책","走行方策","Policy"],ev:["기대보상 (EV)","期待報酬 (EV)","Expected reward"],rule:["규칙 기반","ルールベース","Rule-based"],trials:["반복 횟수","試行回数","Trials"],run:["비교 실행","比較を実行","Run comparison"],scene:["3차로 주행 화면","3車線の走行画面","Three-lane road view"],expand:["화면 확대 또는 축소","表示を拡大・縮小","Toggle expanded view"],gap:["전방 간격","車間距離","Front gap"],lane:["차로","車線","Lane"],ready:["주행 준비","待機中","Ready"],running:["주행 중","走行中","Running"],paused:["일시정지","一時停止","Paused"],complete:["주행 완료","走行終了","Finished"],collision:["충돌","衝突","Collision"],play:["주행 시작","走行開始","Play"],pause:["일시정지","一時停止","Pause"],restart:["다시 재생","再生し直す","Replay"],step:["다음 판단 시점","次の判断へ","Next decision"],reset:["초기화","リセット","Reset"],time:["주행 시간","走行時間","Time"],rate:["재생 속도","再生速度","Playback speed"],analysis:["의사결정 분석","意思決定の分析","Decision analysis"],explain:["점수 계산 방식","スコアの計算方法","Scoring model"],selected:["선택한 행동","選択した行動","Selected action"],ranking:["행동별 기대보상","行動別の期待報酬","Expected reward by action"],prob:["전방 차량 제동 확률","前方車両の制動確率","Braking probability"],keep:["직진 유지","直進","Keep lane"],left:["좌측 변경","左に車線変更","Shift left"],right:["우측 변경","右に車線変更","Shift right"],slow:["감속","減速","Slow down"],stop:["급제동","急ブレーキ","Brake hard"],off:["제외","除外","N/A"],edge:["이쪽에는 차로가 없습니다.","この方向に車線はありません。","There is no lane on this side."],busy:["현재 차로 변경을 마칠 때까지 새 변경은 제외합니다.","車線変更が終わるまで、新たな変更は行いません。","A lane change is already in progress."],gapReason:["옆 차로의 앞뒤 간격이 부족합니다.","隣の車線の前後に十分な空きがありません。","Insufficient clearance in the adjacent lane."],telemetry:["주행 데이터","走行データ","Telemetry"],velocity:["속도 (km/h)","速度 (km/h)","Speed (km/h)"],chart:["속도 추이 · 그래프를 클릭해 이동","速度の推移。クリックして移動","Speed trace. Select a time to replay."],distance:["주행 거리","走行距離","Distance"],avg:["평균 속도","平均速度","Mean speed"],changes:["차로 변경","車線変更","Lane changes"],hardBrakes:["급제동","急ブレーキ","Hard brakes"],times:["회","回",""],rateCrash:["충돌률","衝突率","Collision rate"],elapsed:["주행 시간","走行時間","Elapsed time"],history:["판단 기록","判断履歴","Decision log"],at:["시간","時刻","Time"],what:["행동","行動","Action"],download:["판단 기록 CSV 저장","判断履歴をCSVで保存","Export decision log as CSV"],reports:["시드별 결과","シード別の結果","Results by seed"],replay:["결과를 선택해 다시 보기","結果を選んで再生","Select a result to replay"],method:["각 시드에서 두 정책은 동일한 교통 흐름을 만납니다. 충돌하면 그 시점에 종료되며, 평균은 시드별로 동일한 가중치를 적용합니다. 주변 차량은 내 차에 반응하지 않아 뒤에서 충돌할 수 있습니다.","各シードで両方の方策に同じ交通状況を与えます。衝突時に試行を終了し、各試行を等しい重みで集計します。周囲の車両は自車に反応しないため、後方から追突される場合があります。","Both policies face the same traffic for each seed. Contact ends a trial early. All seeds carry equal weight. Other cars do not react to the ego car and may rear-end it."],caution:["교육용 시뮬레이션 · 실제 차량의 안전성 평가에는 사용할 수 없습니다.","学習用モデルです。実車の安全性評価には使用できません。","Educational simulation only. Unsuitable for real vehicle safety assessment."],close:["닫기","閉じる","Close"],normal:["속도 유지 시","等速走行時","Maintain speed"],brake:["제동 시","制動時","Braking"],model:["0.5초마다 가능한 행동의 3초 뒤까지를 예측합니다. 진행 거리와 여유 간격에 점수를 주고 급제동과 차로 변경에는 비용을 부과합니다. 점수 범위는 −100~100입니다.","0.5秒ごとに各行動の先行き3秒間を予測します。進行距離と車間の余裕を評価し、急ブレーキや車線変更にはコストを課します。得点範囲は−100から100です。","Every 0.5 s, each action is projected over 3 s. Progress and clearance earn points. Braking and lane changes have a cost. Scores range from −100 to 100."],evText:["앞차가 속도를 유지할 때와 제동할 때의 점수에 각각의 확률을 곱해 더합니다. 가능한 행동 중 이 값이 가장 큰 행동을 선택합니다.","前方車両の等速走行と制動のそれぞれの得点に確率を掛けて合計し、実行可能な行動のうち期待報酬が最大のものを選びます。","The score weights the two outcomes by their probabilities. This policy selects the feasible action with the highest expected reward."],ruleText:["앞차와의 거리와 상대 속도에 따른 조건문으로 결정합니다. EV는 비교용으로만 표시합니다.","車間距離と相対速度に基づくルールで判断します。期待報酬は比較のために表示します。","This policy uses gap and closing speed thresholds. Expected rewards are displayed for comparison only."],assumption:["전방 차량이 3초 동안 제동할 확률은 시나리오에 따라 가정한 값입니다. 앞차의 감속을 감지하면 80%로 올립니다. 실제 교통 데이터로 추정한 값은 아닙니다.","前方車両が3秒間制動する確率はシナリオ別に設定し、先行車の減速を検知すると80%に引き上げます。実測値ではありません。","The assumed chance that vehicles ahead brake during the forecast depends on the scenario. It rises to 80% when the lead car is slowing. These are teaching assumptions."],controls:["재생 버튼이나 스페이스바로 시작하고 멈춥니다. 다음 판단 버튼을 누르면 0.5초 단위로 확인할 수 있습니다. 그래프나 판단 기록을 누르면 해당 시점으로 이동합니다.","再生ボタンまたはスペースキーで開始・停止します。次の判断ボタンで0.5秒ずつ進めます。グラフや判断履歴を選ぶと、その時刻に移動します。","Use Play or Space to start and pause. Step through decisions at 0.5 s intervals. Select a point on the chart or a log entry to seek."],reading:["점수 막대의 방향과 색은 보상의 부호를 나타냅니다. 행동을 누르면 보상 계산과 제외 이유를 확인할 수 있습니다. 차로 변경은 2초에 걸쳐 진행됩니다.","棒の向きと色は報酬の正負を示します。行動を選ぶと計算内容や除外理由を確認できます。車線変更には2秒かかります。","Bar direction and color indicate the sign of a score. Select any action to inspect its calculation or exclusion. A lane change takes 2 s."],preview:["속도 그래프의 옅은 선은 같은 시드로 미리 계산한 전체 주행 결과입니다. 시드나 시나리오, 정책을 바꾸면 처음부터 다시 시작합니다.","速度グラフの薄い線は同じシードで事前計算した全走行の結果です。設定を変えると最初に戻ります。","The faint trace shows the full run precomputed with your seed. Changing the scenario, policy or seed resets the run."],none:["없음","なし","Clear"],limited:["충돌로 종료","衝突で終了","Ended on contact"]};function v(e){return kt[e]?.[K==="ko"?0:K==="ja"?1:2]??e}function Ge(e,t,o){let r=W(e,t,o),a=r.ego.x;for(;!r.done;)X(r);let s=r.ego.x-a;return{speed:3.6*s/r.time,distance:s,changes:r.changes,hardBrakes:r.hardBrakes,collision:Number(r.collision),elapsed:r.time}}function We(e,t){if(!Number.isInteger(t)||t<0||t>4294967295)throw new RangeError("Seed must be an unsigned 32-bit integer");return{seed:t,ev:Ge(e,"ev",t),rule:Ge(e,"rule",t)}}function Le(e,t){if(!e.length)throw new RangeError("At least one pair is required");let o={speed:0,distance:0,changes:0,hardBrakes:0,collision:0,elapsed:0},r=Object.keys(o);for(let a of e)for(let s of r)o[s]+=a[t][s];for(let a of r)o[a]/=e.length;return o}function Ve(e,t){let o=["scenario,seed,policy,speed_kmh,distance_m,lane_changes,hard_brakes,collision,elapsed_s"];for(let r of t)for(let a of["ev","rule"]){let s=r[a];o.push([e,r.seed,a,s.speed,s.distance,s.changes,s.hardBrakes,s.collision,s.elapsed].join(","))}return o.join(`\r
+`)+`\r
+`}var N=e=>document.getElementById(e),pe=["ev","rule"],Y=(e,t,o)=>({ko:e,ja:t,en:o})[K],I;function Lt(e){let t=[{key:"collision",label:v("rateCrash"),unit:"%",decimals:0,max:100},{key:"speed",label:v("avg"),unit:"km/h",decimals:1,max:100},{key:"distance",label:v("distance"),unit:"m",decimals:1},{key:"hardBrakes",label:v("hardBrakes"),unit:"",decimals:2},{key:"changes",label:v("changes"),unit:"",decimals:2},{key:"elapsed",label:v("elapsed"),unit:"s",decimals:2,max:60}],o={ev:Le(e,"ev"),rule:Le(e,"rule")},r=pe.map(s=>`<span class="cmp-${s}"><i></i>${v(s)}</span>`).join(""),a=t.map(({key:s,label:i,unit:h,decimals:c,max:u})=>{let p=pe.map(n=>o[n][s]*(s==="collision"?100:1)),d=u??Math.max(1,...p),g=pe.map((n,f)=>{let l=p[f],b=Math.min(100,l/d*100);return`<div class="cmp-line cmp-${n}" title="${v(n)}">
+        <span class="cmp-track"><i style="width:${b}%"></i></span>
+        <b class="mono" aria-label="${v(n)} ${l.toFixed(c)} ${h}">${l.toFixed(c)}</b>
+      </div>`}).join("");return`<div class="cmp-metric"><h3>${i}<small>${h}</small></h3>${g}</div>`}).join("");N("bars").innerHTML=`<div class="cmp-key">${r}</div><div class="cmp-charts">${a}</div>`}function Rt(e){let o=[v("seed"),Y("정책","方策","Policy"),v("avg")+" · km/h",v("distance")+" · m",v("changes"),v("hardBrakes"),v("elapsed")+" · s",Y("결과","結果","Result")].map(a=>`<th scope="col">${a}</th>`).join(""),r=e.map(a=>`<tbody>${pe.map(i=>{let h=a[i],c=`${v("seed")} ${a.seed} · ${v(i)} · ${Y("다시 보기","再生","Replay")}`;return`<tr data-seed="${a.seed}" data-policy="${i}">
+        <td>${a.seed}</td>
+        <td><button class="cmp-${i}" title="${c}" aria-label="${c}">
+           <svg width="10" height="11" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path d="M1 1L9 6L1 11Z"/></svg>
+           ${v(i)}</button></td>
+        <td>${h.speed.toFixed(1)}</td><td>${h.distance.toFixed(1)}</td>
+        <td>${h.changes}</td><td>${h.hardBrakes}</td>
+        <td>${h.elapsed.toFixed(2)}</td>
+        <td class="${h.collision?"cmp-hit":""}">${h.collision?v("collision"):Y("완주","完走","Finished")}</td>
+      </tr>`}).join("")}</tbody>`).join("");N("rows").innerHTML=`<table aria-label="${v("reports")}"><thead><tr>${o}</tr></thead>${r}</table>`}function wt(e){let{scenario:t,seed:o,rows:r,total:a}=e,s=r.length===a,i=N("progress");i.max=a,i.value=r.length,i.hidden=s,i.setAttribute("aria-label",v("compare"));for(let g of["csv","run","count"])N(g).disabled=!s;let h=s?a:`${r.length} / ${a}`,c=Y(`정책별 ${h}회`,`各方策 ${h} 回`,`${h} run${a===1?"":"s"} per policy`),u=s?"":" · "+Y("계산 중…","計算中…","Computing…"),p=o+a-1>>>0,d=a===1?o:`${o} – ${p}`+(p<o?Y(" (순환)"," (折り返し)"," (wrap)"):"");N("batchText").textContent=`${v(t)} · ${v("seed")} ${d} · ${c}${u}`}function Ue(e){wt(e),e.rows.length===e.total&&(Lt(e.rows),Rt(e.rows))}function qe(e,t,o){let r={scenario:e,seed:t,total:o,rows:[]};I=r,N("bars").replaceChildren(),N("rows").replaceChildren(),N("rows").scrollTop=0;function a(){if(I!==r)return;let s=performance.now()+12;do r.rows.push(We(e,t+r.rows.length>>>0));while(r.rows.length<o&&performance.now()<s);Ue(r),r.rows.length<o&&window.setTimeout(a,0)}a()}function ge(e,t){I&&I.scenario===e&&I.seed===t?Ue(I):qe(e,t,Number(N("count").value))}function Ze(e){N("run").addEventListener("click",()=>{I&&qe(I.scenario,I.seed,Number(N("count").value))}),N("csv").addEventListener("click",()=>{if(!I||I.rows.length!==I.total)return;let{scenario:t,seed:o,rows:r}=I,a=new Blob([Ve(t,r)],{type:"text/csv;charset=utf-8"}),s=document.createElement("a");s.href=URL.createObjectURL(a),s.download=`lanelab-${t}-${o}-${r.length}-pairs.csv`,s.click(),window.setTimeout(()=>URL.revokeObjectURL(s.href),1e4)}),N("rows").addEventListener("click",t=>{let o=t.target instanceof Element&&t.target.closest("tr[data-seed]");o&&e(Number(o.dataset.seed),o.dataset.policy)})}var k=e=>document.getElementById(e),R=e=>k(e),H=(e,t)=>{k(e).textContent!==t&&(k(e).textContent=t)},Ye=k("road"),le=k("chart"),P=k("seed"),oe=k("seek"),Xe=k("scenario"),Et=k("rate"),Je=k("language"),J=k("dialog"),G="highway",F="ev",w=42,x=W(G,F,w),xe=Te(x),B,q=!1,A=!1,Ke=-1,be=0,Re=0,Ee=0,Qe=e=>String(Math.floor(e/60)).padStart(2,"0")+":"+String(Math.floor(e%60)).padStart(2,"0"),we=()=>xe.at(-1).time,ze=(e,t)=>{let o=k(e);o.title=v(t),o.setAttribute("aria-label",v(t))};function de(){let e=x.collision?"collision":x.done?"complete":q?"running":x.ticks?"paused":"ready";H("state",v(e)),k("badge").dataset.state=e,R("play").innerHTML=ne(q?"pause":"play"),ze("play",q?"pause":x.done?"restart":"play"),R("step").disabled=x.done,oe.max=String(we()),H("duration",Qe(we()));for(let[t,o]of Object.entries({ev:F==="ev",rule:F==="rule",drive:!A,compare:A}))R(t).classList.toggle("active",o),R(t).setAttribute("aria-pressed",String(o))}function Ct(){let e=x.candidates.find(o=>o.action===x.action);k("turn").innerHTML=ne(e.action),H("score",e.score.toFixed(1)),H("action",v(e.action)),H("prob",Math.round(x.brakeProbability*100)+"%");let t=k("options");for(let o of x.candidates){let r="opt-"+o.action;if(!document.getElementById(r)){let c=document.createElement("button");c.id=r,c.onclick=()=>ot(o.action),t.appendChild(c)}let a=R(r),s=o.action===x.action;a.className="option"+(s?" chosen":"")+(o.feasible?"":" off");let i=o.reason==="gap"?"gapReason":o.reason;a.title=i?v(i):v("explain");let h=o.feasible?Math.abs(o.score):0;a.innerHTML="<span>"+ne(o.action)+v(o.action)+'</span><span class="bar"><span '+(o.score<0?'class="neg" style="left:auto;right:0;':'style="')+"width:"+h+'%"></span></span>'+(o.feasible?"<b>"+o.score.toFixed(1)+"</b>":'<b class="off">'+v("off")+"</b>")}}function Ht(){let e=k("events"),t=e.scrollTop,o=document.activeElement?.dataset?.eventTime;e.innerHTML=x.events.slice().reverse().map(r=>'<button class="logrow" data-event-time="'+r.time+'" title="'+v("replay")+'"><span>'+r.time.toFixed(1)+" s</span><span>"+v(r.action)+"</span><span>"+(r.speed*3.6).toFixed(1)+"</span><span>"+r.score.toFixed(1)+"</span></button>").join(""),e.scrollTop=t,o&&e.querySelector('[data-event-time="'+o+'"]')?.focus({preventScroll:!0})}function ae(e=!1){if(A)return;let t=Me(x),o=x.time?(x.ego.x/x.time*3.6).toFixed(1):"–";H("velocity",String(Math.round(x.ego.v*3.6))),H("lane",Math.round(x.ego.lane+1)+" / 3"),H("gap",Number.isFinite(t)?Math.max(0,t).toFixed(1)+" m":v("none")),H("time",Qe(x.time)+"."+Math.floor(x.ticks%20/2)),oe.value=String(x.time),oe.style.setProperty("--pos",100*x.time/we()+"%"),oe.setAttribute("aria-valuetext",x.time.toFixed(2)+" s"),H("metric-distance",x.ego.x.toFixed(1)),H("metric-avg",o),H("metric-changes",String(x.changes)),H("metric-hardBrakes",String(x.hardBrakes)),(e||Ke!==x.decisions)&&(Ct(),Ht(),Ke=x.decisions),De(Ye,x),ke(le,xe,x)}function et(){Oe(Je.value),document.documentElement.lang=K,document.title="LaneLab · "+v("title"),document.querySelectorAll("[data-t]").forEach(t=>t.textContent=v(t.dataset.t)),document.querySelectorAll("[data-tip]").forEach(t=>ze(t.id,t.dataset.tip));let e=[["distance","m"],["avg","km/h"],["changes",v("times")],["hardBrakes",v("times")]];k("metrics").innerHTML=e.map(([t,o])=>"<div><small>"+v(t)+'</small><b><span class="value" id="metric-'+t+'"></span> <span>'+o+"</span></b></div>").join(""),H("chartLabel",v("velocity")),de(),A?ge(G,B??w):ae(!0)}function Q(){q=!1,cancelAnimationFrame(Ee),be=0,de()}function tt(e){if(!q)return;be+=Math.min(.15,(e-Re)/1e3)*Number(Et.value),Re=e;let t=x.ticks;for(;be+1e-9>=.05&&!x.done;)X(x),be-=.05;t!==x.ticks&&ae(),x.done?Q():Ee=requestAnimationFrame(tt)}function nt(){if(q){Q();return}x.done&&re(0),Re=performance.now(),q=!0,de(),Ee=requestAnimationFrame(tt)}function re(e){Q();let t=Math.round(e/.05);for((t<x.ticks||t===0)&&(x=W(G,F,w));!x.done&&x.ticks<t;)X(x);de(),ae(!0),k("events").scrollTop=0}function ve(){P.closest(".selectors")?.classList.toggle("long-seed",P.value.length>=7),P.style.width=Math.max(3,Math.min(P.value.length+.5,11))+"ch"}function fe(e=!1){e||(B=void 0),Q(),P.value=String(A?B??w:w),ve(),x=W(G,F,w),xe=Te(x),k("events").scrollTop=0,de(),A?ge(G,B??w):ae(!0)}function Ce(e){A=e,P.value=String(A?B??w:w),ve(),Q(),k("simulation").hidden=k("policyBox").hidden=e,k("batch").hidden=k("batchBox").hidden=!e,e?ge(G,B??w):ae(!0)}function He(e,t){Q(),H("title",e),k("dialogContent").innerHTML=t,J.showModal()}var U=e=>"<p>"+v(e)+"</p>";function ot(e){let t=x.candidates.find(i=>i.action===e),o=Math.round(x.brakeProbability*100),r=t.reason==="gap"?"gapReason":t.reason,a=(i,h)=>"<span>"+i+'<b class="mono">'+h+"</b></span>",s=r?U(r):'<div class="formula">'+a(v("normal"),100-o+"% × "+t.cruiseReward.toFixed(2))+a(v("brake"),o+"% × "+t.brakeReward.toFixed(2))+a("EV",t.score.toFixed(2))+"</div>";He(v(e)+" · "+x.events.at(-1).time.toFixed(1)+" s",s+U("model")+U(F+"Text")+U("assumption"))}function at(){let e=k("viewer").classList.toggle("expanded");R("expand").innerHTML=ne(e?"shrink":"expand"),R("expand").setAttribute("aria-pressed",String(e)),document.querySelectorAll("header,.tools,.analysis,.logs,.telemetry,footer").forEach(t=>t.inert=e)}function Pt(){let e=["scenario,seed,policy,time_s,action,speed_kmh,front_gap_m,expected_reward"];for(let o of x.events)e.push([G,w,F,o.time,o.action,o.speed*3.6,Number.isFinite(o.gap)?o.gap:"",o.score].join(","));let t=document.createElement("a");t.href=URL.createObjectURL(new Blob([e.join(`\r
+`)+`\r
+`],{type:"text/csv;charset=utf-8"})),t.download=["lanelab",G,w,F,"decisions.csv"].join("-"),t.click(),setTimeout(()=>URL.revokeObjectURL(t.href),1e4)}document.querySelectorAll("[data-icon]").forEach(e=>e.innerHTML=ne(e.dataset.icon));R("drive").onclick=()=>Ce(!1);R("compare").onclick=()=>Ce(!0);R("play").onclick=nt;R("step").onclick=()=>re((Math.floor(x.time*2)+1)/2);R("reset").onclick=()=>re(0);R("expand").onclick=at;R("download").onclick=Pt;R("help").onclick=()=>He(v("help"),["controls","reading","preview","method","caution"].map(U).join(""));R("choice").onclick=R("explain").onclick=()=>ot(x.action);R("risk").onclick=()=>He(v("prob"),U("assumption")+U("model")+U("evText"));R("close").onclick=()=>J.close();J.onclick=e=>{let t=J.getBoundingClientRect();e.target===J&&(e.clientX<t.left||e.clientX>t.right||e.clientY<t.top||e.clientY>t.bottom)&&J.close()};R("shuffle").onclick=()=>{w=((A?B??w:w)+1+Math.floor(Math.random()*9999))%1e4,fe()};for(let e of["ev","rule"])R(e).onclick=()=>{F!==e&&(F=e,fe(!0))};Xe.onchange=()=>{A&&B!==void 0&&(w=B),G=Xe.value,fe()};P.oninput=ve;P.onchange=()=>{if(P.value===""||!P.validity.valid){P.value=String(A?B??w:w),ve();return}w=P.valueAsNumber,fe()};P.onkeydown=e=>{e.key==="Enter"&&P.blur()};oe.oninput=()=>re(oe.valueAsNumber);le.onclick=e=>re(_e(le,e.clientX));k("events").onclick=e=>{let t=e.target.closest("[data-event-time]");t&&re(Number(t.dataset.eventTime))};Je.onchange=et;document.addEventListener("visibilitychange",()=>{document.hidden&&q&&Q()});window.addEventListener("keydown",e=>{J.open||A||(e.key==="Escape"&&k("viewer").classList.contains("expanded")&&at(),e.code==="Space"&&!e.target.closest("select,input,button")&&!e.repeat&&(e.preventDefault(),nt()))});Ze((e,t)=>{B??=w,w=e,F=t,Ce(!1),fe(!0),window.scrollTo(0,0)});et();new ResizeObserver(()=>{A||ae()}).observe(Ye);new ResizeObserver(()=>{A||ke(le,xe,x)}).observe(le);})();
 
-const LANES = 3, ROAD_X = 60, ROAD_W = 360, LANE_W = ROAD_W / LANES;
-const LC = [ROAD_X + LANE_W * 0.5, ROAD_X + LANE_W * 1.5, ROAD_X + LANE_W * 2.5];
-const EW = 28, EH = 50, OW = 26, OH = 44, GAP = 10;
-const SEY = H - 100; // 자차 고정 screen y (car top)
-const CRUISE = 90, BRAKE_START = 160;
-const MAX_ACCEL = 30, MAX_BRAKE = 120;
-
-// 절대 좌표계: wy 클수록 전방(화면 위)
-// screen y = SEY + ego_wy - o.wy
-let ego_wy = 0;
-const ego = { x: LC[1], lane: 1, spd: CRUISE, w: EW, h: EH, color: '#38bdf8', tx: LC[1], changing: false };
-let obstacles = [], roadOff = 0, running = false, simSpd = 2;
-let stats = { dist: 0, avoid: 0, change: 0, risk: 0 };
-let decTimer = 0, curAction = 'go', frame = 0, oid = 0, nextSpawnDist = 100;
-
-// ── 좌표 변환 ─────────────────────────────────────────
-function scy(o) { return SEY + ego_wy - o.wy; }
-
-// ── 거리 ──────────────────────────────────────────────
-// gap = o.wy - ego_wy - OH  (양수=앞쪽 여유, 음수=겹침)
-function frontGap(lane) {
-  let best = 9999;
-  for (const o of obstacles) {
-    if (o.lane !== lane) continue;
-    const g = o.wy - ego_wy - OH;
-    if (g > -EH && g < 350) best = Math.min(best, g);
-  }
-  return best;
-}
-function frontCar(lane) {
-  let best = null, bd = 9999;
-  for (const o of obstacles) {
-    if (o.lane !== lane) continue;
-    const g = o.wy - ego_wy - OH;
-    if (g >= -EH && g < bd) { bd = g; best = o; }
-  }
-  return best;
-}
-
-// 차선 변경 안전: 앞 버퍼 EH*3, 뒤 버퍼 EH*2
-function isLaneSafe(tl) {
-  for (const o of obstacles) {
-    if (o.lane !== tl) continue;
-    const fwdGap  = o.wy - ego_wy - OH;      // 앞쪽 gap
-    const bwdGap  = ego_wy - o.wy - EH;      // 뒤쪽 gap (양수 = 자차 뒤에 있음)
-    if (fwdGap > -EH  && fwdGap < EH * 3) return false;
-    if (bwdGap >= 0   && bwdGap < EH * 2) return false;
-  }
-  return true;
-}
-
-// ── 스폰: 화면 위 300px 밖 ──────────────────────────
-function spawn() {
-  const lane = Math.floor(Math.random() * 3);
-  const spawnWy = ego_wy + SEY + 300;
-  if (obstacles.some(o => o.lane === lane && Math.abs(o.wy - spawnWy) < OH * 3)) return;
-  obstacles.push({
-    x: LC[lane], wy: spawnWy, lane,
-    spd: 16 + Math.random() * 24,   // 16~40: 항상 자차보다 느림
-    w: OW, h: OH,
-    color: 'hsl(' + Math.floor(Math.random() * 40) + ',70%,55%)',
-    id: oid++, entered: false, passed: false
-  });
-}
-
-// ── 물리 ──────────────────────────────────────────────
-function moveAll(dt) {
-  ego_wy += ego.spd * dt;
-  for (const o of obstacles) o.wy += o.spd * dt;
-}
-
-function clampObsObs() {
-  for (let l = 0; l < LANES; l++) {
-    const same = obstacles.filter(o => o.lane === l).sort((a, b) => b.wy - a.wy); // 앞차 먼저
-    for (let i = 1; i < same.length; i++) {
-      const fr = same[i - 1], rr = same[i]; // fr=앞(큰 wy), rr=뒤(작은 wy)
-      const gap = fr.wy - rr.wy - OH;
-      if (gap < GAP) {
-        if (rr.spd > fr.spd) rr.spd = fr.spd;
-        if (gap < 0) rr.wy = fr.wy - OH - GAP;
-      }
-    }
-  }
-}
-
-// ★ 핵심 수정: o.wy >= ego_wy (자차 앞) 인 차량만 clamp
-// 자차 뒤(o.wy < ego_wy)는 절대 건드리지 않음 → 차선변경 후 갑자기 생성 버그 차단
-function clampEgoObs() {
-  const lanes = new Set([ego.lane]);
-  if (ego.changing) {
-    for (let l = 0; l < LANES; l++) {
-      if (Math.abs(ego.x - LC[l]) < LANE_W * 0.75) lanes.add(l);
-    }
-  }
-  for (const o of obstacles) {
-    if (!lanes.has(o.lane)) continue;
-    if (o.wy < ego_wy) continue; // 자차 뒤쪽 → 무시
-    const gap = o.wy - ego_wy - OH;
-    if (gap < GAP) {
-      o.wy = ego_wy + OH + GAP;
-      if (o.spd < ego.spd) o.spd = ego.spd;
-      if (gap < 0) stats.risk++;
-    }
-  }
-}
-
-function egoPhysics(dt) {
-  const gap = frontGap(ego.lane);
-  let target = CRUISE;
-  if (gap < BRAKE_START) {
-    const fc = frontCar(ego.lane);
-    const t = Math.max(0, (BRAKE_START - gap) / (BRAKE_START - GAP));
-    target = Math.max(5, (fc ? fc.spd : 0) + (CRUISE - (fc ? fc.spd : 0)) * (1 - t));
-  }
-  const diff = target - ego.spd;
-  const lim = diff > 0 ? MAX_ACCEL * dt : MAX_BRAKE * dt;
-  ego.spd += Math.max(-lim, Math.min(lim, diff));
-  ego.spd = Math.max(5, Math.min(120, ego.spd));
-}
-
-// ── 타차 수명 ─────────────────────────────────────────
-function updateObsLifetime() {
-  for (const o of obstacles) if (!o.entered && scy(o) >= -OH) o.entered = true;
-  obstacles = obstacles.filter(function(o) {
-    const sy = scy(o);
-    if (!o.entered) return true;          // 아직 화면 미진입 → 유지
-    if (sy < -OH - 20) return false;      // 진입 후 다시 위로 → 제거
-    if (sy > H + 100)  return false;      // 화면 아래 → 제거
-    return true;
-  });
-}
-
-// ── 확률적 의사결정 ───────────────────────────────────
-function computeProbs() {
-  const dF = frontGap(ego.lane);
-  const dL = ego.lane > 0 ? frontGap(ego.lane - 1) : 0;
-  const dR = ego.lane < 2 ? frontGap(ego.lane + 1) : 0;
-  const SAFE = 160, DANGER = 55;
-  let go, slow, left = 0, right = 0, stop = 0;
-  if (dF >= SAFE) {
-    go = 0.92; slow = 0.04; stop = 0.01;
-    left  = ego.lane > 0 ? 0.02 : 0;
-    right = ego.lane < 2 ? 0.02 : 0;
-  } else if (dF > DANGER) {
-    const t = (SAFE - dF) / (SAFE - DANGER);
-    go   = Math.max(0.1, 0.7 - t * 0.5);
-    slow = 0.1 + t * 0.25;
-    left  = ego.lane > 0 ? (dL > dF ? 0.15 + Math.random() * 0.1 : 0.04) : 0;
-    right = ego.lane < 2 ? (dR > dF ? 0.15 + Math.random() * 0.1 : 0.04) : 0;
-    stop = 0.03 + t * 0.05;
-  } else {
-    go = 0.03; slow = 0.07;
-    left  = ego.lane > 0 ? (dL > 80 ? 0.45 + Math.random() * 0.1 : 0.05) : 0;
-    right = ego.lane < 2 ? (dR > 80 ? 0.45 + Math.random() * 0.1 : 0.05) : 0;
-    stop = Math.max(0, 0.4 - left - right);
-  }
-  const s = go + slow + left + right + stop || 1;
-  return { go: go/s, slow: slow/s, left: left/s, right: right/s, stop: stop/s, dF: dF, dL: dL, dR: dR };
-}
-function sample(p) {
-  const r = Math.random(); let c = 0;
-  if ((c += p.go)   >= r) return 'go';
-  if ((c += p.slow) >= r) return 'slow';
-  if ((c += p.left) >= r) return 'left';
-  if ((c += p.right)>= r) return 'right';
-  return 'stop';
-}
-function applyAction(a, dF) {
-  switch (a) {
-    case 'go':   if (dF >= BRAKE_START) ego.spd = Math.min(120, ego.spd + 4); break;
-    case 'slow': if (dF <  BRAKE_START) ego.spd = Math.max(15,  ego.spd - 8); break;
-    case 'stop': if (dF <  BRAKE_START) ego.spd = Math.max(5,   ego.spd - 15); break;
-    case 'left':
-      if (ego.lane > 0 && !ego.changing && isLaneSafe(ego.lane - 1)) {
-        ego.lane--; ego.tx = LC[ego.lane]; ego.changing = true;
-        setTimeout(function() { ego.changing = false; }, 600);
-        stats.change++; addLog('차선 변경 <- (좌)', 'log-change');
-      } break;
-    case 'right':
-      if (ego.lane < 2 && !ego.changing && isLaneSafe(ego.lane + 1)) {
-        ego.lane++; ego.tx = LC[ego.lane]; ego.changing = true;
-        setTimeout(function() { ego.changing = false; }, 600);
-        stats.change++; addLog('차선 변경 -> (우)', 'log-change');
-      } break;
-  }
-}
-function decide() {
-  const p = computeProbs();
-  curAction = sample(p);
-  applyAction(curAction, p.dF);
-  updateUI(p, curAction);
-  const m = { go: '직진 유지 🟢', slow: '감속 🟡', stop: '급정지 🔴' };
-  if (curAction in m) addLog(m[curAction], 'log-' + curAction);
-}
-
-// ── UI ────────────────────────────────────────────────
-function pct(v) { return (v * 100).toFixed(1) + '%'; }
-function calcEV(p) {
-  return {
-    go:   (p.dF / 300 * 100 - (p.dF < 60 ? 40 : 0)).toFixed(1),
-    slow: (p.dF / 300 * 70 - 5).toFixed(1),
-    lane: (Math.max(p.dL, p.dR) / 300 * 90 - 8).toFixed(1),
-    stop: (-20).toFixed(1)
-  };
-}
-function updateUI(p, a) {
-  document.getElementById('spd').textContent  = Math.round(ego.spd) + ' km/h';
-  document.getElementById('lane').textContent = (ego.lane + 1) + '차선';
-  document.getElementById('obs').textContent  = p.dF < 9000 ? Math.round(p.dF) + 'm' : '없음';
-  const lbl = { go: 'GO', slow: '감속', left: '←차선', right: '→차선', stop: '정지' };
-  const cls = { go: 'badge-go', slow: 'badge-slow', left: 'badge-left', right: 'badge-right', stop: 'badge-stop' };
-  const el = document.getElementById('action');
-  el.textContent = lbl[a]; el.className = 'badge ' + cls[a];
-  ['go','slow','left','right','stop'].forEach(function(k) {
-    document.getElementById('p-' + k).textContent = pct(p[k] || 0);
-    document.getElementById('bar-' + k).style.width = ((p[k] || 0) * 100) + '%';
-  });
-  const ev = calcEV(p);
-  ['go','slow','lane','stop'].forEach(function(k) {
-    document.getElementById('ev-' + k).textContent = ev[k];
-  });
-  document.getElementById('ev-chosen').textContent = lbl[a];
-  document.getElementById('st-dist').textContent   = Math.round(stats.dist);
-  document.getElementById('st-avoid').textContent  = stats.avoid;
-  document.getElementById('st-change').textContent = stats.change;
-  document.getElementById('st-risk').textContent   = stats.risk;
-}
-function addLog(msg, cls) {
-  const log = document.getElementById('log');
-  const sp = document.createElement('span');
-  sp.className = cls;
-  sp.textContent = '[' + String(Math.floor(stats.dist)).padStart(4, '0') + 'm] ' + msg;
-  log.appendChild(sp);
-  if (log.children.length > 60) log.removeChild(log.firstChild);
-  log.scrollTop = log.scrollHeight;
-}
-
-// ── 렌더링 ────────────────────────────────────────────
-function darken(hexColor, amount) {
-  var r = parseInt(hexColor.slice(1, 3), 16);
-  var g = parseInt(hexColor.slice(3, 5), 16);
-  var b = parseInt(hexColor.slice(5, 7), 16);
-  r = Math.max(0, Math.min(255, r + amount));
-  g = Math.max(0, Math.min(255, g + amount));
-  b = Math.max(0, Math.min(255, b + amount));
-  return 'rgb(' + r + ',' + g + ',' + b + ')';
-}
-function hexToRgb(h) {
-  // hsl() 색상도 처리하기 위해 canvas 임시 렌더 사용
-  var tmp = document.createElement('canvas');
-  tmp.width = tmp.height = 1;
-  var c = tmp.getContext('2d');
-  c.fillStyle = h;
-  c.fillRect(0, 0, 1, 1);
-  var d = c.getImageData(0, 0, 1, 1).data;
-  return 'rgb(' + d[0] + ',' + d[1] + ',' + d[2] + ')';
-}
-function darkenColor(colorStr, amount) {
-  // hsl / hex 모두 처리
-  var tmp = document.createElement('canvas');
-  tmp.width = tmp.height = 1;
-  var c = tmp.getContext('2d');
-  c.fillStyle = colorStr;
-  c.fillRect(0, 0, 1, 1);
-  var d = c.getImageData(0, 0, 1, 1).data;
-  var r = Math.max(0, Math.min(255, d[0] + amount));
-  var g = Math.max(0, Math.min(255, d[1] + amount));
-  var b = Math.max(0, Math.min(255, d[2] + amount));
-  return 'rgb(' + r + ',' + g + ',' + b + ')';
-}
-
-function drawRoad() {
-  ctx.fillStyle = '#1a1a2e'; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#374151'; ctx.fillRect(ROAD_X, 0, ROAD_W, H);
-  ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3; ctx.setLineDash([]);
-  ctx.beginPath(); ctx.moveTo(ROAD_X, 0); ctx.lineTo(ROAD_X, H); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(ROAD_X + ROAD_W, 0); ctx.lineTo(ROAD_X + ROAD_W, H); ctx.stroke();
-  ctx.setLineDash([28, 18]); ctx.strokeStyle = '#d1d5db'; ctx.lineWidth = 2;
-  for (var i = 1; i < LANES; i++) {
-    ctx.beginPath(); ctx.moveTo(ROAD_X + i * LANE_W, 0); ctx.lineTo(ROAD_X + i * LANE_W, H); ctx.stroke();
-  }
-  ctx.setLineDash([]);
-  ctx.fillStyle = '#4b5563';
-  for (var y = (roadOff % 80) - 80; y < H + 80; y += 80)
-    for (var l = 0; l < LANES; l++)
-      ctx.fillRect(ROAD_X + l * LANE_W + LANE_W / 2 - 3, y, 6, 30);
-}
-
-function drawCar(x, y, w, h, color, label, glow) {
-  ctx.save();
-  if (glow) { ctx.shadowColor = color; ctx.shadowBlur = 18; }
-  var darkColor = darkenColor(color, -40);
-  var grad = ctx.createLinearGradient(x - w / 2, y, x + w / 2, y + h);
-  grad.addColorStop(0, color);
-  grad.addColorStop(1, darkColor);
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.roundRect(x - w / 2, y, w, h, 6);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.15)';
-  ctx.fillRect(x - w / 2 + 4, y + 8, w - 8, h * 0.28);
-  ctx.fillStyle = '#111';
-  [[x - w/2 - 2, y + 6], [x + w/2 - 4, y + 6],
-   [x - w/2 - 2, y + h - 14], [x + w/2 - 4, y + h - 14]].forEach(function(pt) {
-    ctx.fillRect(pt[0], pt[1], 6, 10);
-  });
-  ctx.fillStyle = '#fff';
-  ctx.font = 'bold 8px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(label, x, y + h - 4);
-  ctx.restore();
-}
-
-function drawArc() {
-  var grad = ctx.createRadialGradient(ego.x, SEY, 10, ego.x, SEY, 180);
-  grad.addColorStop(0, 'rgba(56,189,248,0.12)');
-  grad.addColorStop(1, 'rgba(56,189,248,0)');
-  ctx.fillStyle = grad;
-  ctx.beginPath(); ctx.moveTo(ego.x, SEY);
-  ctx.arc(ego.x, SEY, 180, -Math.PI * 0.6, -Math.PI * 0.4, false);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(56,189,248,0.3)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 5]);
-  ctx.beginPath(); ctx.arc(ego.x, SEY, 180, -Math.PI * 0.65, -Math.PI * 0.35, false); ctx.stroke();
-  ctx.setLineDash([]);
-}
-
-function drawHUD() {
-  var sp = ego.spd / 120;
-  ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.beginPath(); ctx.arc(W-50, H-50, 34, 0, Math.PI*2); ctx.fill();
-  ctx.strokeStyle = '#334155'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.arc(W-50, H-50, 30, -Math.PI*0.8, Math.PI*0.8); ctx.stroke();
-  ctx.strokeStyle = sp > 0.8 ? '#f87171' : sp > 0.5 ? '#fbbf24' : '#34d399'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.arc(W-50, H-50, 30, -Math.PI*0.8, -Math.PI*0.8 + sp*Math.PI*1.6); ctx.stroke();
-  ctx.fillStyle = '#e0e0e0'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText(Math.round(ego.spd), W-50, H-46);
-  ctx.font = '8px sans-serif'; ctx.fillStyle = '#94a3b8'; ctx.fillText('km/h', W-50, H-34);
-  ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.beginPath(); ctx.roundRect(ROAD_X+4, 8, 90, 22, 5); ctx.fill();
-  ctx.fillStyle = '#7dd3fc'; ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('차선:' + (ego.lane+1) + ' | ' + Math.round(ego.spd) + 'km/h', ROAD_X+10, 23);
-}
-
-// ── 메인 루프 ─────────────────────────────────────────
-var lastT = 0;
-function gameLoop(ts) {
-  if (!running) return;
-  var rawDt = lastT ? Math.min((ts - lastT) / 1000, 0.05) : 0.016;
-  lastT = ts;
-  var dt = rawDt * simSpd;
-
-  moveAll(dt);
-  clampObsObs();
-  clampEgoObs();
-  egoPhysics(dt);
-  ego.x += (ego.tx - ego.x) * Math.min(1, 8 * dt);
-  roadOff = (roadOff + ego.spd * dt * 0.8) % 9999;
-  stats.dist += ego.spd * dt * 0.3;
-
-  for (var i = 0; i < obstacles.length; i++) {
-    var o = obstacles[i];
-    if (!o.passed && o.wy < ego_wy && o.lane !== ego.lane) { o.passed = true; stats.avoid++; }
-  }
-  updateObsLifetime();
-
-  if (stats.dist >= nextSpawnDist) {
-    spawn();
-    nextSpawnDist = stats.dist + 120 + Math.random() * 180;
-  }
-  decTimer += dt;
-  if (decTimer > 0.7) { decTimer = 0; decide(); }
-
-  ctx.clearRect(0, 0, W, H);
-  drawRoad(); drawArc();
-  obstacles.forEach(function(o) { drawCar(o.x, scy(o), o.w, o.h, o.color, '타차', false); });
-  drawCar(ego.x, SEY, ego.w, ego.h, ego.color, 'AUTO', true);
-  drawHUD();
-
-  frame++;
-  requestAnimationFrame(gameLoop);
-}
-
-function toggleSim() {
-  running = !running;
-  document.getElementById('btn-toggle').textContent = running ? '⏸ 일시정지' : '▶ 재개';
-  if (running) { lastT = 0; frame = 0; requestAnimationFrame(gameLoop); }
-}
-function resetSim() {
-  running = false; lastT = 0;
-  document.getElementById('btn-toggle').textContent = '▶ 시작';
-  ego_wy = 0;
-  ego.lane = 1; ego.x = LC[1]; ego.tx = LC[1]; ego.spd = CRUISE; ego.changing = false;
-  obstacles = []; roadOff = 0; stats = { dist:0, avoid:0, change:0, risk:0 };
-  decTimer = 0; frame = 0; oid = 0; nextSpawnDist = 100;
-  ctx.clearRect(0, 0, W, H); drawRoad();
-  drawCar(ego.x, SEY, ego.w, ego.h, ego.color, 'AUTO', true);
-  document.getElementById('log').innerHTML = '';
-  updateUI({ go:.92, slow:.04, left:.02, right:.02, stop:.01, dF:999, dL:999, dR:999 }, 'go');
-}
-function updateSimSpeed(v) { simSpd = parseInt(v); document.getElementById('speed-lbl').textContent = 'x' + v; }
-
-drawRoad();
-drawCar(ego.x, SEY, ego.w, ego.h, ego.color, 'AUTO', true);
-</script>
-</body>
+    </script>
+  </body>
 </html>

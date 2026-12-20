@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0a1019" />
+    <title>LaneLab</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8' fill='%230b1924'/%3E%3Cpath d='M4 30L14 6h3L11 30m21 0L22 6h-3l6 24' fill='%2339e2d5'/%3E%3C/svg%3E"
+    />
+    <style>
+      /*style*/
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap head">
+        <div class="brand">
+          <svg viewBox="0 0 38 32" aria-hidden="true">
+            <path
+              d="M1 29 13 3h4L10 29zm13 0 2-8h5l2 8zm3-12 1-6h1.6l.8 6zm10 12L20 3h4l12 26z"
+              fill="currentColor"
+            /></svg
+          >LaneLab
+        </div>
+        <nav>
+          <button id="drive" class="nav active"><i data-icon="wheel"></i><span data-t="drive"></span></button>
+          <button id="compare" class="nav"><i data-icon="compare"></i><span data-t="compare"></span></button>
+        </nav>
+        <div class="utils">
+          <label class="pick bare"
+            ><i data-icon="globe"></i
+            ><select id="language" aria-label="Language">
+              <option value="ko">한국어</option>
+              <option value="ja">日本語</option>
+              <option value="en">English</option></select
+            ><i data-icon="down"></i
+          ></label>
+          <div class="divider"></div>
+          <button id="help" class="icon" data-tip="help"><i data-icon="help"></i></button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="tools">
+        <div class="selectors">
+          <label class="pick scenario"
+            ><i data-icon="road"></i
+            ><select id="scenario" data-tip="scenario">
+              <option value="highway" data-t="highway"></option>
+              <option value="braking" data-t="braking"></option>
+              <option value="dense" data-t="dense"></option>
+              <option value="blocked" data-t="blocked"></option></select
+            ><i data-icon="down"></i
+          ></label>
+          <div class="seedbox">
+            <label for="seed" data-t="seed"></label
+            ><input id="seed" type="number" min="0" max="4294967295" value="42" inputmode="numeric" /><button
+              class="icon"
+              id="shuffle"
+              data-tip="shuffle"
+            >
+              <i data-icon="shuffle"></i>
+            </button>
+          </div>
+        </div>
+        <div id="policyBox">
+          <span data-t="policy" class="secondary"></span>
+          <div class="seg">
+            <button id="ev" data-t="ev" class="active"></button><button id="rule" data-t="rule"></button>
+          </div>
+        </div>
+        <div id="batchBox" hidden>
+          <label for="count" data-t="trials" class="secondary"></label
+          ><label class="pick"
+            ><select id="count" data-tip="trials">
+              <option>1</option>
+              <option selected>10</option>
+              <option>50</option>
+              <option>100</option></select
+            ><i data-icon="down"></i
+          ></label>
+          <button class="primary" id="run"><i data-icon="play"></i><span data-t="run"></span></button>
+        </div>
+      </section>
+      <div id="simulation" class="grid">
+        <section class="card viewer" id="viewer">
+          <div class="scene">
+            <canvas id="road" data-tip="scene"></canvas>
+            <div class="camera">
+              <span id="badge"><b></b><span id="state"></span></span
+              ><button class="icon" data-tip="expand" id="expand"><i data-icon="expand"></i></button>
+            </div>
+            <div class="hud">
+              <div class="speed"><strong id="velocity"></strong><span>km/h</span></div>
+              <div class="detail">
+                <div><span data-t="gap"></span><b id="gap"></b></div>
+                <div><span data-t="lane"></span><b id="lane"></b></div>
+              </div>
+            </div>
+          </div>
+          <div class="player">
+            <button class="play" id="play" data-tip="play"></button>
+            <button class="icon" data-tip="step" id="step"><i data-icon="step"></i></button>
+            <button class="icon" data-tip="reset" id="reset"><i data-icon="reset"></i></button>
+            <div class="scrub">
+              <span id="time"></span
+              ><input type="range" id="seek" min="0" max="60" step="0.05" value="0" data-tip="time" /><span
+                id="duration"
+              ></span>
+            </div>
+            <label class="pick rate"
+              ><select id="rate" data-tip="rate">
+                <option value="0.25">0.25×</option>
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+                <option value="5">5×</option></select
+              ><i data-icon="down"></i
+            ></label>
+          </div>
+        </section>
+        <section class="card analysis">
+          <div class="heading">
+            <h2><i data-icon="brain"></i><span data-t="analysis"></span></h2>
+            <button id="explain" data-tip="explain" class="icon"><i data-icon="info"></i></button>
+          </div>
+          <button class="choice" id="choice">
+            <span id="turn"></span><span><small data-t="selected"></small><strong id="action"></strong></span>
+            <span class="score"><small>EV</small><strong id="score"></strong></span>
+          </button>
+          <div class="subhead"><span data-t="ranking"></span><span class="mono">−100 … +100</span></div>
+          <div id="options"></div>
+          <button id="risk" class="risk">
+            <i data-icon="brake"></i><span data-t="prob"></span><strong id="prob"></strong
+            ><i data-icon="info"></i>
+          </button>
+        </section>
+        <section class="card telemetry">
+          <div class="heading">
+            <h2><i data-icon="pulse"></i><span data-t="telemetry"></span></h2>
+            <span class="secondary" id="chartLabel"></span>
+          </div>
+          <div class="metrics" id="metrics"></div>
+          <div class="chartbox"><canvas id="chart" data-tip="chart"></canvas></div>
+        </section>
+        <section class="card logs">
+          <div class="heading">
+            <h2><i data-icon="history"></i><span data-t="history"></span></h2>
+            <button id="download" class="icon" data-tip="download"><i data-icon="download"></i></button>
+          </div>
+          <div class="loghead">
+            <span data-t="at"></span><span data-t="what"></span><span>km/h</span><span>EV</span>
+          </div>
+          <div id="events"></div>
+        </section>
+      </div>
+      <section id="batch" hidden>
+        <div class="card overview">
+          <div class="heading">
+            <h2><i data-icon="compare"></i><span data-t="compare"></span></h2>
+            <button class="smallbtn" id="csv"><i data-icon="download"></i>CSV</button>
+          </div>
+          <p id="batchText" aria-live="polite"></p>
+          <progress id="progress" hidden></progress>
+          <div id="bars"></div>
+          <p class="footnote" data-t="method"></p>
+        </div>
+        <div class="card reports">
+          <div class="heading">
+            <h2><i data-icon="list"></i><span data-t="reports"></span></h2>
+            <span class="secondary" data-t="replay"></span>
+          </div>
+          <div id="rows"></div>
+        </div>
+      </section>
+      <footer><span data-t="caution"></span><span>LaneLab &nbsp; / &nbsp; v2.0</span></footer>
+    </main>
+    <dialog id="dialog" aria-labelledby="title">
+      <div class="heading">
+        <h2 id="title"></h2>
+        <button class="icon" data-tip="close" id="close"><i data-icon="close"></i></button>
+      </div>
+      <div id="dialogContent"></div>
+    </dialog>
+    <script>
+      /*bundle*/
+    </script>
+  </body>
+</html>

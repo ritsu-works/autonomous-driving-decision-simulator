@@ -1,0 +1,22 @@
+{
+  "name": "autonomous-driving-decision-simulator",
+  "version": "2.0.0",
+  "description": "LaneLab — reproducible three-lane driving experiments with an expected-reward policy and a rules baseline",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "bench": "node scripts/benchmark.mjs",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "esbuild": "0.25.12"
+  }
+}
